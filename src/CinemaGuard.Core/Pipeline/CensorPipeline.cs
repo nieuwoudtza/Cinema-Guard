@@ -767,12 +767,18 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             return null;
         }
 
+        if (GuidedSpeech.LooksPartial(subtitleCues, probe.DurationSeconds))
+        {
+            Log.Info($"{item.Stem}: the subtitles have only {subtitleCues.Count} lines (forced or partial?), too few to guide the speech model, so the whole film is transcribed.");
+            return null;
+        }
+
         var primary = SpeechService.Plan(settings).Primary;
         if (!settings.AlwaysOverwriteSubtitles &&
             TranscriptCache.Load(item.CachePathFor(primary.CacheKey), TranscriptSource.ForFile(item.InputPath, primary.CacheKey, audio.Ordinal, settings.DialogueDownmix)) is not null)
             return null;
 
-        var windows = GuidedSpeech.ForSubtitles(subtitleCues, HitCollectorOptions.From(settings), probe.DurationSeconds);
+        var windows = GuidedSpeech.ForSubtitles(subtitleCues, HitCollectorOptions.From(settings), probe.DurationSeconds, GuidedSpeech.PadSeconds(settings));
 
         if (probe.DurationSeconds > 0 && GuidedSpeech.Covered(windows) > GuidedSpeech.MostOfTheFilm * probe.DurationSeconds)
         {
@@ -1120,7 +1126,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
                     {
                         // Only around the words: those found, and the stretches the guided pass heard.
                         var windows = GuidedSpeech.Merge(
-                            (guidedWindows ?? []).Concat(GuidedSpeech.ForHits(hits.Hits, probe.DurationSeconds)), probe.DurationSeconds);
+                            (guidedWindows ?? []).Concat(GuidedSpeech.ForHits(hits.Hits, probe.DurationSeconds, GuidedSpeech.PadSeconds(settings))), probe.DurationSeconds);
 
                         if (windows.Count == 0)
                         {

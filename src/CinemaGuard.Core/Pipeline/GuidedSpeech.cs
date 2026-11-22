@@ -20,8 +20,11 @@ public sealed record AudioWindow(double Start, double End)
 /// </summary>
 public static class GuidedSpeech
 {
-    /// <summary>Audio kept either side of a line or a word: subtitles shown a little early or late, and the words around it.</summary>
-    public const double PadSeconds = 2.0;
+    /// <summary>
+    /// The recommended audio kept either side of a line or a word: subtitles shown a little early or late, and the words
+    /// around it. Settings → Transcription changes it (<see cref="Settings.AppSettings.SubtitleGuidedPadMs"/>).
+    /// </summary>
+    public const double DefaultPadSeconds = 2.0;
 
     /// <summary>Windows closer together than this are heard as one.</summary>
     public const double JoinGapSeconds = 1.0;
@@ -36,7 +39,8 @@ public static class GuidedSpeech
     public const int SyncCheckMinimumWords = 4;
 
     /// <summary>The windows around every subtitle line with a filtered (or masked) word.</summary>
-    public static List<AudioWindow> ForSubtitles(IReadOnlyList<Cue> cues, HitCollectorOptions options, double duration)
+    public static List<AudioWindow> ForSubtitles(
+        IReadOnlyList<Cue> cues, HitCollectorOptions options, double duration, double padSeconds = DefaultPadSeconds)
     {
         var entries = options.WordsFull.Concat(options.WordsSingle).Distinct(StringComparer.Ordinal).ToList();
         var windows = new List<AudioWindow>();
@@ -52,15 +56,17 @@ public static class GuidedSpeech
             if (formatted.Length == 0) continue;
             if (SwearMatcher.Find(formatted, entries).Count == 0 && SwearMatcher.FindMasked(formatted).Count == 0) continue;
 
-            windows.Add(new AudioWindow(start - PadSeconds, end + PadSeconds));
+            windows.Add(new AudioWindow(start - padSeconds, end + padSeconds));
         }
 
         return Merge(windows, duration);
     }
 
     /// <summary>The windows around words already found.</summary>
-    public static List<AudioWindow> ForHits(IEnumerable<Hit> hits, double duration) =>
-        Merge(hits.Where(hit => hit.End > hit.Start).Select(hit => new AudioWindow(hit.Start - PadSeconds, hit.End + PadSeconds)), duration);
+    public static List<AudioWindow> ForHits(IEnumerable<Hit> hits, double duration, double padSeconds = DefaultPadSeconds) =>
+        Merge(hits.Where(hit => hit.End > hit.Start).Select(hit => new AudioWindow(hit.Start - padSeconds, hit.End + padSeconds)), duration);
+
+    public static double PadSeconds(Settings.AppSettings settings) => settings.SubtitleGuidedPadMs / 1000.0;
 
     /// <summary>Sorted, inside the audio, and joined where they overlap or nearly touch.</summary>
     public static List<AudioWindow> Merge(IEnumerable<AudioWindow> windows, double duration)
@@ -103,6 +109,16 @@ public static class GuidedSpeech
     }
 
     public static bool LooksOutOfSync(int heard, int total) => total >= SyncCheckMinimumWords && heard * 2 < total;
+
+    /// <summary>A film's full subtitles have 8 to 15 lines a minute; fewer than this are forced or partial ones.</summary>
+    public const double FewestLinesPerMinute = 2.0;
+
+    /// <summary>
+    /// Subtitles too sparse to be the whole dialogue: forced subtitles (only the foreign lines, signs) or a partial
+    /// file. They cannot say where the words are; the whole film is heard instead.
+    /// </summary>
+    public static bool LooksPartial(IReadOnlyList<Cue> cues, double duration) =>
+        duration >= 600 && cues.Count < duration / 60 * FewestLinesPerMinute;
 
     /// <summary>Writes the windows of <paramref name="source"/> one after another, with silence between, as a mono 16-bit wav.</summary>
     public static WindowMap WriteJoined(MonoWavReader source, IReadOnlyList<AudioWindow> windows, string targetPath)

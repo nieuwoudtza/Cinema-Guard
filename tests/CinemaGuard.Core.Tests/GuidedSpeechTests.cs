@@ -30,6 +30,15 @@ public class GuidedSpeechTests
     }
 
     [Fact]
+    public void ThePaddingIsTheSettings()
+    {
+        var cues = new List<Cue> { Cue(100, 102, "What the fuck?") };
+
+        Assert.Equal([new AudioWindow(95, 107)], GuidedSpeech.ForSubtitles(cues, Options(), 3600, 5));
+        Assert.Equal(5, GuidedSpeech.PadSeconds(new Settings.AppSettings { SubtitleGuidedPadMs = 5000 }));
+    }
+
+    [Fact]
     public void NearbyWindowsJoinAndStayInsideTheAudio()
     {
         var windows = GuidedSpeech.Merge(
@@ -139,6 +148,17 @@ public class GuidedSpeechTests
     [InlineData(20, 30, false)]
     public void SubtitlesLookOutOfStepWhenFewerThanHalfTheirWordsAreHeard(int heard, int total, bool outOfSync) =>
         Assert.Equal(outOfSync, GuidedSpeech.LooksOutOfSync(heard, total));
+
+    [Fact]
+    public void ForcedSubtitlesAreTooFewToGuideBy()
+    {
+        var forced = Enumerable.Range(0, 4).Select(i => Cue(i * 60, i * 60 + 2, "[in German] Hello.")).ToList();
+        var full = Enumerable.Range(0, 1200).Select(i => Cue(i * 5, i * 5 + 2, "Hello.")).ToList();
+
+        Assert.True(GuidedSpeech.LooksPartial(forced, 6300));
+        Assert.False(GuidedSpeech.LooksPartial(full, 6300));
+        Assert.False(GuidedSpeech.LooksPartial(forced, 300)); // a short clip says nothing
+    }
 
     [Fact]
     public void PeekSaysHowMuchWasHeard()

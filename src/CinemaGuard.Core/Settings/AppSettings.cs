@@ -100,6 +100,12 @@ public sealed class AppSettings
     /// </summary>
     public bool SubtitleGuidedSpeech { get; set; }
 
+    /// <summary>
+    /// With <see cref="SubtitleGuidedSpeech"/>: how much audio the model hears either side of a subtitle line (and of a
+    /// word found, on each channel). More covers subtitles shown earlier or later than the line is spoken. Milliseconds.
+    /// </summary>
+    public int SubtitleGuidedPadMs { get; set; } = 2000;
+
     // Speech model (the Models page)
     /// <summary>A catalogue model id, <see cref="SpeechCatalog.PairId"/> (the default) or <see cref="SpeechCatalog.RemoteId"/>.</summary>
     public string SpeechModel { get; set; } = SpeechCatalog.PairId;
@@ -213,6 +219,7 @@ public sealed class AppSettings
         LinePadBeforeMs = Math.Clamp(LinePadBeforeMs, 0, 5000);
         LinePadAfterMs = Math.Clamp(LinePadAfterMs, 0, 5000);
         MuteFadeMs = Math.Clamp(MuteFadeMs, 0, 500);
+        SubtitleGuidedPadMs = Math.Clamp(SubtitleGuidedPadMs, 0, 10000);
         MaxCps = Math.Clamp(MaxCps, 8, 45);
 
         WordsFull = CleanWords(WordsFull);

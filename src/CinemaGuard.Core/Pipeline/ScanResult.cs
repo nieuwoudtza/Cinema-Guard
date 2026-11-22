@@ -65,5 +65,6 @@ public sealed class ScanResult
         settings.PreferredLanguage,
         settings.DialogueDownmix,
         settings.SubtitleGuidedSpeech,
+        settings.SubtitleGuidedPadMs,
         string.Join(",", SpeechService.Plan(settings).Passes.Select(pass => pass.CacheKey)));
 }

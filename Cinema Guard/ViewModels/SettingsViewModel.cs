@@ -165,6 +165,17 @@ public sealed partial class SettingsViewModel(SettingsService service, SpeechSer
         set { S.MuteFadeMs = (int)Math.Round(value); OnPropertyChanged(); }
     }
 
+    public double SubtitleGuidedPad
+    {
+        get => S.SubtitleGuidedPadMs;
+        set
+        {
+            // A cleared box gives NaN: the recommended 2 s.
+            S.SubtitleGuidedPadMs = double.IsNaN(value) ? 2000 : Math.Clamp((int)Math.Round(value), 0, 10000);
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Exact word only: no extra mute either side of a single word, and no fade. The sentence padding stays.</summary>
     public void UseExactWordTiming()
     {
