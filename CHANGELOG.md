@@ -11,6 +11,7 @@ own list in [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
 - New setting: Transcribe only around the subtitles' words (Settings → Transcription). When a film has subtitles, the speech model hears only a few seconds around each line with a filtered word instead of the whole film, and with Mute only the dialogue channels each channel is heard only around the words. Much faster; a word the subtitles leave out is missed. Subtitles out of step with the audio, or only forced subtitles, are noticed, and the whole film is transcribed instead. How much audio is heard around each line is a setting too (2 seconds either side by default). Suggested by Willem.
 - Mute only the dialogue channels is faster: every dialogue channel is read from the film in one go instead of one at a time, and with Transcribe only around the subtitles' words they are all transcribed in one call.
+- New setting: Trust the subtitles over the speech model (Settings → Transcription, on). A word the speech model hears while the subtitle line on screen doesn't have it ("Go!", "gonna", "grazie" or "Godzilla" heard as GOD) is no longer muted; a word heard between subtitle lines, such as a scream, still is. With Transcribe only around the subtitles' words, a word the model hears more often than the lines around it have is left out too. Peek lists the words left out.
 - Listen to channels makes every channel's clip at once on the first Play, so the other channels play straight away.
 
 ## 2026.11.10.1 — 10 November 2026

@@ -66,5 +66,6 @@ public sealed class ScanResult
         settings.DialogueDownmix,
         settings.SubtitleGuidedSpeech,
         settings.SubtitleGuidedPadMs,
+        settings.TrustSubtitlesOnScreen,
         string.Join(",", SpeechService.Plan(settings).Passes.Select(pass => pass.CacheKey)));
 }

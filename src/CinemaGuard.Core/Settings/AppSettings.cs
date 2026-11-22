@@ -106,6 +106,13 @@ public sealed class AppSettings
     /// </summary>
     public int SubtitleGuidedPadMs { get; set; } = 2000;
 
+    /// <summary>
+    /// A word the speech model heard while a subtitle line on screen does not have it is taken as misheard and not
+    /// muted ("Go!" heard as GOD). Words heard between subtitle lines (screams) are still muted. Only for subtitles
+    /// that line up with the speech. On by default (owner, 2026-11-22: the subtitles were right every time).
+    /// </summary>
+    public bool TrustSubtitlesOnScreen { get; set; } = true;
+
     // Speech model (the Models page)
     /// <summary>A catalogue model id, <see cref="SpeechCatalog.PairId"/> (the default) or <see cref="SpeechCatalog.RemoteId"/>.</summary>
     public string SpeechModel { get; set; } = SpeechCatalog.PairId;

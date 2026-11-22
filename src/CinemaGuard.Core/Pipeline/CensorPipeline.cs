@@ -230,7 +230,9 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             subtitleCues,
             legacyOneWord,
             settings.AlignSubtitleFiles,
-            partialTranscript: guided is not null);
+            partialTranscript: guided is not null,
+            trustSubtitlesOnScreen: settings.TrustSubtitlesOnScreen,
+            guidedReachSeconds: GuidedSpeech.PadSeconds(settings));
 
         var hits = Collect();
         string? guidedFallback = null;
@@ -268,6 +270,15 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         item.RunDetails.Add("Word matching: " + (guided is not null
             ? "the speech model heard only the stretches around the subtitles' words, so a word it heard is timed by it and one it missed is placed by where it sits in its line"
             : DescribeMatching(settings, hits, english, subtitleCues)));
+
+        var dropped = hits.Dropped ?? [];
+        foreach (var word in dropped)
+            Log.Info(string.Create(CultureInfo.InvariantCulture,
+                $"{item.Stem}: not muted: {word.Hit.Source} heard \"{word.Hit.Label}\" at {FormatTime(word.Hit.Start)} ({word.Hit.Start:0.00} s), but {word.Reason}."));
+
+        if (dropped.Count > 0)
+            item.RunDetails.Add($"Subtitle check: {dropped.Count} word{(dropped.Count == 1 ? " the speech model heard was" : "s the speech model heard were")} not muted, as the subtitles say {(dropped.Count == 1 ? "it was" : "they were")} not said " +
+                                $"({string.Join(", ", dropped.Take(5).Select(word => $"{FormatTime(word.Hit.Start)} {word.Hit.Label}"))}{(dropped.Count > 5 ? ", …" : string.Empty)})");
 
         foreach (var word in hits.Trimmed ?? [])
             Log.Info(string.Create(CultureInfo.InvariantCulture,
@@ -1185,7 +1196,23 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
                 if (transcripts.TryGetValue(channel, out var transcript))
                 {
                     var (trimmed, _) = StretchedWords.Trim(transcript, HitSource.English, subtitleCues, hits.CaptionFit ?? hits.Fit);
-                    channelHits.AddRange(HitCollector.FromTranscript(trimmed, HitSource.English, options));
+                    var heard = HitCollector.FromTranscript(trimmed, HitSource.English, options);
+
+                    // The subtitles check this channel's words as they did the main pass's.
+                    var dropped = new List<SubtitleConfirmation.Dropped>();
+                    if (subtitleCues is { Count: > 0 })
+                    {
+                        if (guidedWindows is not null)
+                            heard = SubtitleConfirmation.MatchLineCounts(heard, subtitleCues, options, GuidedSpeech.PadSeconds(settings), dropped);
+                        else if (settings.TrustSubtitlesOnScreen)
+                            heard = SubtitleConfirmation.OnScreen(heard, subtitleCues, hits.CaptionFit ?? SyncFit.Identity, options, dropped);
+                    }
+
+                    foreach (var word in dropped)
+                        Log.Info(string.Create(CultureInfo.InvariantCulture,
+                            $"{item.Stem}: channel {channel}: not muted: heard \"{word.Hit.Label}\" at {word.Hit.Start:0.00} s, but {word.Reason}."));
+
+                    channelHits.AddRange(heard);
                 }
 
                 channelHits.AddRange(wholeCueHits);

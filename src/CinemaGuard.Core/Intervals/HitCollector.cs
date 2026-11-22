@@ -35,7 +35,8 @@ public sealed record HitSet(
     SyncFit Fit,
     WordAlignment? Alignment = null,
     IReadOnlyList<TrimmedWord>? Trimmed = null,
-    SyncFit? CaptionFit = null)
+    SyncFit? CaptionFit = null,
+    IReadOnlyList<SubtitleConfirmation.Dropped>? Dropped = null)
 {
     public int HitCount => Hits.Count;
 
@@ -71,7 +72,9 @@ public static class HitCollector
         IReadOnlyList<Cue>? subtitleCues,
         IReadOnlyList<Cue>? legacyOneWordCues,
         bool alignSubtitles,
-        bool partialTranscript = false)
+        bool partialTranscript = false,
+        bool trustSubtitlesOnScreen = false,
+        double guidedReachSeconds = 2.0)
     {
         var hits = new List<Hit>();
         var transcriptHits = new List<Hit>();
@@ -102,6 +105,17 @@ public static class HitCollector
             transcriptHits.AddRange(FromTranscript(multilingual, HitSource.Multilingual, options));
         }
 
+        // The subtitles as a check on words the model misheard. Done before the subtitles' own words are added, so a
+        // word dropped here no longer stands in for the subtitle's word, which is then muted where the subtitle puts it.
+        var dropped = new List<SubtitleConfirmation.Dropped>();
+        if (subtitleCues is { Count: > 0 } && transcriptHits.Count > 0)
+        {
+            if (partialTranscript)
+                transcriptHits = SubtitleConfirmation.MatchLineCounts(transcriptHits, subtitleCues, options, guidedReachSeconds, dropped);
+            else if (trustSubtitlesOnScreen)
+                transcriptHits = SubtitleConfirmation.OnScreen(transcriptHits, subtitleCues, captionFit, options, dropped);
+        }
+
         hits.AddRange(transcriptHits);
 
         var fit = SyncFit.Identity;
@@ -120,7 +134,7 @@ public static class HitCollector
             hits.AddRange(FromLegacyOneWord(legacyOneWordCues, options));
 
         var ranges = BuildRanges(hits, duration, audioOffset);
-        return new HitSet(hits, ranges, fit, alignment, trimmed, captionFit);
+        return new HitSet(hits, ranges, fit, alignment, trimmed, captionFit, dropped);
     }
 
     public static List<Hit> FromTranscript(PhononResult transcript, HitSource source, HitCollectorOptions options)

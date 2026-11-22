@@ -217,6 +217,12 @@
                                 <NumberBox Width="92" Minimum="0" Maximum="10000" SmallChange="500" SpinButtonPlacementMode="Hidden" Value="{x:Bind ViewModel.SubtitleGuidedPad, Mode=TwoWay}" />
                             </controls:SettingRow>
 
+                            <controls:SettingRow
+                                Header="Trust the subtitles over the speech model"
+                                Description="The speech model sometimes hears a filtered word that was not said (&quot;Go!&quot; or &quot;Godzilla&quot; as GOD). On: a word it hears while a subtitle line on screen does not have that word is not muted. A word heard between subtitle lines, such as a scream, is still muted. Only for subtitles that line up with the speech. Turn it off for subtitles that soften words (&quot;heck&quot; when &quot;hell&quot; is said). With Transcribe only around the subtitles' words, each line's words are always matched to the words the model heard there.">
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.S.TrustSubtitlesOnScreen, Mode=TwoWay}" OnContent="On" OffContent="Off" />
+                            </controls:SettingRow>
+
                             <controls:SettingRow Header="Hotwords" Description="Names and terms the model tends to misspell, comma separated (max 25). Phonon and servers use them; Whisper takes them as a hint; Parakeet ignores them.">
                                 <TextBox Width="360" Text="{x:Bind ViewModel.S.PhononHotwords, Mode=TwoWay}" PlaceholderText="optional" />
                             </controls:SettingRow>
