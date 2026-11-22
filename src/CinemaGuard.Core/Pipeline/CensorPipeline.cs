@@ -369,17 +369,12 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         var partialPath = plan.PartialPath!;
 
         var vocalsChannels = settings.MuteVocalsOnly ? VocalsChannels(audio) : [];
-        var centreRead = vocalsChannels.Count > 0 && ChannelLayouts.HasFrontCenter(audio.Stream.ChannelLayout);
 
         void DropVocalsChannels()
         {
-            if (centreRead) fileProgress.Drop(ChannelAudioStep("FC"));
-
-            foreach (var channel in vocalsChannels)
-            {
-                fileProgress.Drop(ChannelAudioStep(channel));
-                fileProgress.Drop(ChannelStep(channel));
-            }
+            fileProgress.Drop(ChannelsAudioStep);
+            fileProgress.Drop(ChannelsStep);
+            foreach (var channel in vocalsChannels) fileProgress.Drop(ChannelStep(channel));
 
             ShowProgress(item, fileProgress);
         }
@@ -640,18 +635,21 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         var vocalsChannels = settings.MuteVocalsOnly ? VocalsChannels(audio) : [];
         if (vocalsChannels.Count == 0) return;
 
-        // Subtitle-guided, each channel is heard only around the words: a rough share until they are known.
-        var transcribeSeconds = ExpectedTranscribeSeconds(SpeechService.Plan(settings).Primary, settings,
-            settings.SubtitleGuidedSpeech ? features with { DurationSeconds = features.DurationSeconds * 0.15 } : features);
+        // Every dialogue channel (the centre too: it is read to find its words in the others) in one read of the file.
+        fileProgress.Plan(ChannelsAudioStep, ExpectedExtractSeconds(features) * 1.5);
 
-        // The centre is only read (to find its words in the other channels), not transcribed again.
-        if (ChannelLayouts.HasFrontCenter(audio.Stream.ChannelLayout)) fileProgress.Plan(ChannelAudioStep("FC"), ExpectedExtractSeconds(features));
+        var pass = SpeechService.Plan(settings).Primary;
 
-        foreach (var channel in vocalsChannels)
+        if (settings.SubtitleGuidedSpeech)
         {
-            fileProgress.Plan(ChannelAudioStep(channel), ExpectedExtractSeconds(features));
-            fileProgress.Plan(ChannelStep(channel), transcribeSeconds);
+            // Heard only around the words, all channels in one call: a rough share until the words are known.
+            fileProgress.Plan(ChannelsStep, ExpectedTranscribeSeconds(pass, settings,
+                features with { DurationSeconds = features.DurationSeconds * 0.05 * vocalsChannels.Count }));
+            return;
         }
+
+        var transcribeSeconds = ExpectedTranscribeSeconds(pass, settings, features);
+        foreach (var channel in vocalsChannels) fileProgress.Plan(ChannelStep(channel), transcribeSeconds);
     }
 
     private static string FormatTime(double seconds) => TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"h\:mm\:ss");
@@ -1077,100 +1075,117 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             wholeCueHits = HitCollector.FromSubtitles(subtitleCues, hits.Fit, options, []).Where(h => h.WholeCue).ToList();
 
         var dialogueChannels = channels.Where(channel => ChannelLayouts.DialogueChannels.Contains(channel)).ToList();
+        var others = dialogueChannels.Where(channel => channel != "FC").ToList();
 
         // The centre is muted wherever the main pass heard a word. Its audio is read to find the other channels'
         // copies of the dialogue; when it cannot be read, nothing is known about those copies and every
         // dialogue channel is muted with the centre.
         var hasCentre = dialogueChannels.Contains("FC");
-        var index = 0;
-        MonoWavReader? centre = null;
+        if (hasCentre) perChannel["FC"] = hits.Ranges;
 
-        if (hasCentre)
-        {
-            perChannel["FC"] = hits.Ranges;
-            SetStatus(item, $"Analysing audio channel {++index}/{dialogueChannels.Count} (FC)");
-            centre = await ExtractChannelAsync(item, fileProgress, ffmpeg, audio, "FC", work, features, cancellationToken);
-        }
+        SetStatus(item, $"Reading the {dialogueChannels.Count} dialogue channels");
+        var readers = await ExtractChannelsAsync(item, fileProgress, ffmpeg, audio, dialogueChannels, work, features, cancellationToken);
 
         try
         {
-            foreach (var channel in dialogueChannels.Where(channel => channel != "FC"))
+            readers.TryGetValue("FC", out var centre);
+
+            // A channel that could not be read, or whose copies of the centre cannot be checked, is muted with the centre.
+            var known = new List<(string Channel, MonoWavReader Reader)>();
+            foreach (var channel in others)
             {
-                SetStatus(item, $"Analysing audio channel {++index}/{dialogueChannels.Count} ({channel})");
-
-                using var reader = hasCentre && centre is null
-                    ? null
-                    : await ExtractChannelAsync(item, fileProgress, ffmpeg, audio, channel, work, features, cancellationToken);
-
-                if (reader is null)
+                if (readers.GetValueOrDefault(channel) is { } reader && !(hasCentre && centre is null)) known.Add((channel, reader));
+                else
                 {
-                    // Not known what this channel carries, so it is muted with the centre.
-                    fileProgress.Drop(ChannelAudioStep(channel));
-                    fileProgress.Drop(ChannelStep(channel));
-                    ShowProgress(item, fileProgress);
                     perChannel[channel] = hits.Ranges;
-                    continue;
+                    fileProgress.Drop(ChannelStep(channel));
+                }
+            }
+
+            ShowProgress(item, fileProgress);
+
+            var pass = SpeechService.Plan(settings).Primary;
+            var transcripts = new Dictionary<string, PhononResult>(StringComparer.Ordinal);
+
+            if (settings.SubtitleGuidedSpeech)
+            {
+                // Only around the words (those found, and the stretches the guided pass heard), and every channel in
+                // one call, so the model loads once.
+                var windows = GuidedSpeech.Merge(
+                    (guidedWindows ?? []).Concat(GuidedSpeech.ForHits(hits.Hits, probe.DurationSeconds, GuidedSpeech.PadSeconds(settings))), probe.DurationSeconds);
+
+                if (windows.Count > 0 && known.Count > 0)
+                {
+                    SetStatus(item, $"Transcribing the {known.Count} other dialogue channels around the words");
+
+                    try
+                    {
+                        var joined = work.File("channels-guided.wav");
+                        var map = GuidedSpeech.WriteJoined(known.Select(k => ((string?)k.Channel, k.Reader, (IReadOnlyList<AudioWindow>)windows)).ToList(), joined);
+                        var joinedFeatures = features with { DurationSeconds = map.JoinedSeconds };
+
+                        fileProgress.Plan(ChannelsStep, ExpectedTranscribeSeconds(pass, settings, joinedFeatures));
+                        ShowExpected(item, fileProgress);
+
+                        var result = (await TranscribeStepAsync(
+                            item, fileProgress, ChannelsStep, pass, joined, joinedFeatures, settings, null, cancellationToken, recordHistory: false)).Result;
+
+                        foreach (var (channel, _) in known) transcripts[channel] = map.MapBack(result, channel);
+
+                        Log.Info(string.Create(CultureInfo.InvariantCulture,
+                            $"{item.Stem}: channels {string.Join(", ", known.Select(k => k.Channel))} heard only around the words, in one call: {windows.Count} stretches, {GuidedSpeech.Covered(windows):0} s each."));
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        // The centre's words they carry are still muted; a word only one of them has is not known.
+                        Log.Warn($"{item.Stem}: the other dialogue channels could not be transcribed: {ex.Message}");
+                    }
                 }
 
+                fileProgress.Complete(ChannelsStep);
+                ShowProgress(item, fileProgress);
+            }
+            else
+            {
+                var index = 0;
+                foreach (var (channel, reader) in known)
+                {
+                    SetStatus(item, $"Transcribing dialogue channel {++index}/{known.Count} ({channel})");
+
+                    try
+                    {
+                        transcripts[channel] = (await TranscribeStepAsync(
+                            item, fileProgress, ChannelStep(channel), pass, reader.Path, features, settings, null, cancellationToken)).Result;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        // The centre's words it carries are still muted; a word only this channel has is not known.
+                        Log.Warn($"{item.Stem}: channel {channel} could not be transcribed: {ex.Message}");
+                        fileProgress.Complete(ChannelStep(channel));
+                        ShowProgress(item, fileProgress);
+                    }
+                }
+            }
+
+            foreach (var (channel, reader) in known)
+            {
                 // The words the main pass heard that this channel also carries, too quietly for its own
                 // transcript but loud enough to hear once the centre is muted.
                 var channelHits = centre is null ? [] : CentreSpeechHits(hits.Hits, centre, reader);
                 var carried = channelHits.Count;
 
-                try
+                if (transcripts.TryGetValue(channel, out var transcript))
                 {
-                    var pass = SpeechService.Plan(settings).Primary;
-                    PhononResult transcript;
-
-                    if (settings.SubtitleGuidedSpeech)
-                    {
-                        // Only around the words: those found, and the stretches the guided pass heard.
-                        var windows = GuidedSpeech.Merge(
-                            (guidedWindows ?? []).Concat(GuidedSpeech.ForHits(hits.Hits, probe.DurationSeconds, GuidedSpeech.PadSeconds(settings))), probe.DurationSeconds);
-
-                        if (windows.Count == 0)
-                        {
-                            transcript = new PhononResult();
-                            fileProgress.Complete(ChannelStep(channel));
-                            ShowProgress(item, fileProgress);
-                        }
-                        else
-                        {
-                            var joined = work.File($"channel-{channel}-guided.wav");
-                            var map = GuidedSpeech.WriteJoined(reader, windows, joined);
-                            var channelFeatures = features with { DurationSeconds = map.JoinedSeconds };
-
-                            fileProgress.Plan(ChannelStep(channel), ExpectedTranscribeSeconds(pass, settings, channelFeatures));
-                            ShowExpected(item, fileProgress);
-
-                            transcript = map.MapBack((await TranscribeStepAsync(
-                                item, fileProgress, ChannelStep(channel), pass, joined,
-                                channelFeatures, settings, null, cancellationToken, recordHistory: false)).Result);
-
-                            Log.Info(string.Create(CultureInfo.InvariantCulture,
-                                $"{item.Stem}: channel {channel} heard only around the words: {windows.Count} stretches, {GuidedSpeech.Covered(windows):0} s."));
-                        }
-                    }
-                    else
-                    {
-                        transcript = (await TranscribeStepAsync(
-                            item, fileProgress, ChannelStep(channel), pass, reader.Path,
-                            features, settings, null, cancellationToken)).Result;
-                    }
-
                     var (trimmed, _) = StretchedWords.Trim(transcript, HitSource.English, subtitleCues, hits.CaptionFit ?? hits.Fit);
                     channelHits.AddRange(HitCollector.FromTranscript(trimmed, HitSource.English, options));
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    // The centre's words it carries are still muted; a word only this channel has is not known.
-                    Log.Warn($"{item.Stem}: channel {channel} could not be transcribed: {ex.Message}");
-                    fileProgress.Complete(ChannelStep(channel));
-                    ShowProgress(item, fileProgress);
                 }
 
                 channelHits.AddRange(wholeCueHits);
@@ -1186,40 +1201,56 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         }
         finally
         {
-            centre?.Dispose();
+            foreach (var reader in readers.Values) reader.Dispose();
         }
 
         return perChannel;
     }
 
-    /// <summary>One channel as a 16 kHz mono wav, opened for reading; null (and a warning) when it cannot be extracted.</summary>
-    private async Task<MonoWavReader?> ExtractChannelAsync(
-        MediaItem item, FileProgress fileProgress, string ffmpeg, AudioSelection audio, string channel, WorkFolder work,
+    /// <summary>
+    /// The channels as 16 kHz mono wavs, all in one read of the file, opened for reading. A channel missing from the
+    /// answer could not be extracted or read (a warning says why).
+    /// </summary>
+    private async Task<Dictionary<string, MonoWavReader>> ExtractChannelsAsync(
+        MediaItem item, FileProgress fileProgress, string ffmpeg, AudioSelection audio, IReadOnlyList<string> channels, WorkFolder work,
         StepFeatures features, CancellationToken cancellationToken)
     {
-        var channelWav = work.File($"channel-{channel}.wav");
+        var readers = new Dictionary<string, MonoWavReader>(StringComparer.Ordinal);
+        if (channels.Count == 0)
+        {
+            fileProgress.Drop(ChannelsAudioStep);
+            return readers;
+        }
+
+        var targets = channels.Select(channel => (channel, work.File($"channel-{channel}.wav"))).ToList();
         var extract = await RunFfmpegStepAsync(
-            item, fileProgress, ChannelAudioStep(channel), ffmpeg,
-            FfmpegCommands.ExtractChannel16k(item.InputPath, audio.Ordinal, channel, 2.5, channelWav),
+            item, fileProgress, ChannelsAudioStep, ffmpeg,
+            FfmpegCommands.ExtractChannels16k(item.InputPath, audio.Ordinal, targets, 2.5),
             StepKind.ExtractAudio, features, null, cancellationToken);
 
         if (extract.Cancelled) throw new OperationCanceledException(cancellationToken);
 
         if (!extract.Success)
         {
-            Log.Warn($"{item.Stem}: channel {channel} could not be extracted: {Tail(extract.StdErr)}");
-            return null;
+            Log.Warn($"{item.Stem}: the dialogue channels could not be extracted: {Tail(extract.StdErr)}");
+            fileProgress.Complete(ChannelsAudioStep);
+            ShowProgress(item, fileProgress);
+            return readers;
         }
 
-        try
+        foreach (var (channel, path) in targets)
         {
-            return new MonoWavReader(channelWav);
+            try
+            {
+                readers[channel] = new MonoWavReader(path);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Log.Warn($"{item.Stem}: channel {channel} could not be read: {ex.Message}");
+            }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            Log.Warn($"{item.Stem}: channel {channel} could not be read: {ex.Message}");
-            return null;
-        }
+
+        return readers;
     }
 
     /// <summary>The hits whose words <paramref name="channel"/> carries a copy of from the centre (see <see cref="DialogueLeak"/>).</summary>
@@ -1448,7 +1479,13 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
     private const string EncodeStep = "encode";
     private const string CheckStep = "check";
 
-    private static string ChannelAudioStep(string channel) => $"channel-audio:{channel}";
+    /// <summary>Every dialogue channel, extracted in one read of the file.</summary>
+    private const string ChannelsAudioStep = "channels-audio";
+
+    /// <summary>Subtitle-guided: the other dialogue channels, transcribed together in one call.</summary>
+    private const string ChannelsStep = "channels";
+
+    /// <summary>One dialogue channel transcribed in full.</summary>
     private static string ChannelStep(string channel) => $"channel:{channel}";
 
     /// <summary>The dialogue channels vocals-only mode transcribes one by one (the centre reuses the main transcript).</summary>

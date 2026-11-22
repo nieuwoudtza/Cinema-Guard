@@ -121,11 +121,20 @@ public static class GuidedSpeech
         duration >= 600 && cues.Count < duration / 60 * FewestLinesPerMinute;
 
     /// <summary>Writes the windows of <paramref name="source"/> one after another, with silence between, as a mono 16-bit wav.</summary>
-    public static WindowMap WriteJoined(MonoWavReader source, IReadOnlyList<AudioWindow> windows, string targetPath)
+    public static WindowMap WriteJoined(MonoWavReader source, IReadOnlyList<AudioWindow> windows, string targetPath) =>
+        WriteJoined([(null, source, windows)], targetPath);
+
+    /// <summary>
+    /// The windows of several sources (the dialogue channels) in one wav, source after source, so the model hears
+    /// them all in one call. Each piece remembers its source; <see cref="WindowMap.MapBack"/> takes one source's words.
+    /// </summary>
+    public static WindowMap WriteJoined(
+        IReadOnlyList<(string? Source, MonoWavReader Reader, IReadOnlyList<AudioWindow> Windows)> sources, string targetPath)
     {
-        var rate = source.SampleRate;
+        var rate = sources.Count > 0 ? sources[0].Reader.SampleRate : 16000;
+        if (sources.Any(s => s.Reader.SampleRate != rate)) throw new InvalidDataException("The channels' sample rates differ.");
         var silence = new byte[(int)(SilenceSeconds * rate) * 2];
-        var pieces = new List<WindowMap.Piece>(windows.Count);
+        var pieces = new List<WindowMap.Piece>(sources.Sum(s => s.Windows.Count));
         long samples = 0;
 
         using var stream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -146,6 +155,7 @@ public static class GuidedSpeech
         writer.Write("data"u8);
         writer.Write(0);
 
+        foreach (var (name, source, windows) in sources)
         foreach (var window in windows)
         {
             if (pieces.Count > 0)
@@ -179,7 +189,7 @@ public static class GuidedSpeech
             if (written == 0) continue;
 
             samples += written;
-            pieces.Add(new WindowMap.Piece(joinedStart, written / (double)rate, window.Start));
+            pieces.Add(new WindowMap.Piece(joinedStart, written / (double)rate, window.Start, name));
         }
 
         var dataBytes = samples * 2;
@@ -198,7 +208,8 @@ public sealed class WindowMap
     /// <param name="JoinedStart">Where the window starts in the joined wav.</param>
     /// <param name="Length">How long it is there.</param>
     /// <param name="SourceStart">Where it starts in the film's audio.</param>
-    public sealed record Piece(double JoinedStart, double Length, double SourceStart)
+    /// <param name="Source">Which audio it was cut from (a channel), when the wav joins several.</param>
+    public sealed record Piece(double JoinedStart, double Length, double SourceStart, string? Source = null)
     {
         public double JoinedEnd => JoinedStart + Length;
     }
@@ -239,15 +250,17 @@ public sealed class WindowMap
     /// The transcript of the joined wav on the film's timeline. A word belongs to the piece its middle falls in; one in
     /// a silence (a model's guess at nothing) is dropped. A sentence that ran over a silence is split at it.
     /// </summary>
-    public PhononResult MapBack(PhononResult joined)
+    /// <param name="source">Only the words heard in this source's pieces (a channel), when the wav joins several.</param>
+    public PhononResult MapBack(PhononResult joined, string? source = null)
     {
         var words = new List<(PhononWord Word, int Piece, double JoinedMiddle)>();
+        var mine = Pieces.Where(piece => piece.Source == source).ToList();
 
         foreach (var word in joined.Words)
         {
             var middle = (word.Start + word.End) / 2;
             var index = PieceAt(middle);
-            if (index < 0) continue;
+            if (index < 0 || Pieces[index].Source != source) continue;
 
             var piece = Pieces[index];
             words.Add((new PhononWord { Start = ToSource(piece, word.Start), End = ToSource(piece, word.End), Text = word.Text }, index, middle));
@@ -261,7 +274,7 @@ public sealed class WindowMap
             for (var index = 0; index < Pieces.Count; index++)
             {
                 var piece = Pieces[index];
-                if (segment.Start < piece.JoinedEnd && segment.End > piece.JoinedStart) touched.Add(index);
+                if (piece.Source == source && segment.Start < piece.JoinedEnd && segment.End > piece.JoinedStart) touched.Add(index);
             }
 
             foreach (var index in touched)
@@ -292,7 +305,7 @@ public sealed class WindowMap
             Text = string.Join(" ", segments.Select(segment => segment.Text.Trim())),
             Segments = segments,
             Words = mappedWords,
-            DurationSeconds = Pieces.Count > 0 ? Pieces[^1].SourceStart + Pieces[^1].Length : 0,
+            DurationSeconds = mine.Count > 0 ? mine[^1].SourceStart + mine[^1].Length : 0,
             Truncated = joined.Truncated,
         };
     }

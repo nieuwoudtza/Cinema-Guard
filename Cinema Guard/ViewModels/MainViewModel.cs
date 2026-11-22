@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -402,9 +403,53 @@ public sealed partial class MainViewModel : ObservableObject
         return null;
     }
 
+    /// <summary>Listen to channels' clips by file, track and start, then by channel ("" for the whole track).</summary>
+    private static readonly Dictionary<string, Dictionary<string, string>> ChannelClips = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Listen to channels: twenty seconds of one channel (or the whole track, null). The first one asked for at a
+    /// start makes every channel's clip and the whole track's in one read of the file; the rest then play at once.
+    /// </summary>
+    public async Task<string?> PrepareChannelClipAsync(
+        MediaItemViewModel target, int audioOrdinal, IReadOnlyList<string> channels, string? channel, double startSeconds, CancellationToken cancellationToken)
+    {
+        var key = string.Create(CultureInfo.InvariantCulture, $"{target.Item.InputPath}|{audioOrdinal}|{startSeconds}");
+        var name = channel ?? string.Empty;
+
+        if (ChannelClips.TryGetValue(key, out var made) && made.TryGetValue(name, out var cached) && File.Exists(cached)) return cached;
+
+        var ffmpeg = _locator.ResolveFfmpeg(Settings);
+        if (ffmpeg is null) return null;
+
+        Directory.CreateDirectory(ListenFolder);
+        var wanted = channels.Cast<string?>().Append(null)
+            .Select(c => (Channel: c, TargetPath: Path.Combine(ListenFolder, $"{Guid.NewGuid():N}.wav")))
+            .ToList();
+
+        var result = await _runner.RunAsync(
+            new ProcessSpec(ffmpeg, FfmpegCommands.ChannelPreviews(target.Item.InputPath, audioOrdinal, wanted, startSeconds, 20)),
+            cancellationToken: cancellationToken);
+
+        if (result.Cancelled) throw new OperationCanceledException(cancellationToken);
+
+        if (!result.Success)
+        {
+            // One channel FFmpeg cannot split out spoils the lot: this one alone may still be made.
+            Log.Warn($"Could not prepare the channels of {target.FileName} together: {result.StdErr.Trim()}");
+            return await PrepareListeningAsync(target, audioOrdinal, channel, startSeconds, cancellationToken);
+        }
+
+        made = wanted.Where(w => File.Exists(w.TargetPath)).ToDictionary(w => w.Channel ?? string.Empty, w => w.TargetPath, StringComparer.Ordinal);
+        ChannelClips[key] = made;
+
+        return made.GetValueOrDefault(name);
+    }
+
     /// <summary>Removes the clips Listen to channels made. Never throws.</summary>
     public static void CleanupListening()
     {
+        ChannelClips.Clear();
+
         try
         {
             if (Directory.Exists(ListenFolder)) Directory.Delete(ListenFolder, recursive: true);

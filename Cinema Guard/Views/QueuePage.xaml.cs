@@ -411,7 +411,8 @@ public sealed partial class QueuePage : Page
         {
             await Dialogs.ListenToChannelsAsync(
                 XamlRoot, target.FileName, tracks, chosen, probe.DurationSeconds,
-                (ordinal, channel, start, token) => ViewModel.PrepareListeningAsync(target, ordinal, channel, start, token));
+                (ordinal, channel, start, token) => ViewModel.PrepareChannelClipAsync(
+                    target, ordinal, tracks.FirstOrDefault(track => track.Ordinal == ordinal)?.Channels ?? [], channel, start, token));
         }
         finally
         {

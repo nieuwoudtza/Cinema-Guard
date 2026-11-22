@@ -73,7 +73,41 @@ public class FileProgressTests
         var arguments = FfmpegCommands.ExtractAudio16k("in.mkv", 0, DownmixMode.Plain, "5.1", "out.wav");
         Assert.Equal("pipe:1", ArgList.Next(arguments, "-progress"));
 
-        var channel = FfmpegCommands.ExtractChannel16k("in.mkv", 0, "FL", 2.5, "out.wav");
-        Assert.Equal("pipe:1", ArgList.Next(channel, "-progress"));
+        var channels = FfmpegCommands.ExtractChannels16k("in.mkv", 0, [("FL", "fl.wav")], 2.5);
+        Assert.Equal("pipe:1", ArgList.Next(channels, "-progress"));
+    }
+
+    [Fact]
+    public void EveryChannelIsExtractedInOneRead()
+    {
+        var arguments = FfmpegCommands.ExtractChannels16k("in.mkv", 1, [("FC", "fc.wav"), ("FL", "fl.wav"), ("SR", "sr.wav")], 2.5);
+
+        Assert.Single(arguments, argument => argument == "-i");
+        Assert.Equal(
+            "[0:a:1]asplit=3[s0][s1][s2];[s0]pan=mono|c0=FC,volume=2.5[o0];[s1]pan=mono|c0=FL,volume=2.5[o1];[s2]pan=mono|c0=SR,volume=2.5[o2]",
+            ArgList.Next(arguments, "-filter_complex"));
+
+        // Each branch to its own 16 kHz wav.
+        Assert.Equal(["[o0]", "[o1]", "[o2]"], arguments.Where((_, i) => i > 0 && arguments[i - 1] == "-map"));
+        Assert.Equal(["fc.wav", "fl.wav", "sr.wav"], arguments.Where(argument => argument.EndsWith(".wav", StringComparison.Ordinal)));
+        Assert.Equal(3, arguments.Count(argument => argument == "16000"));
+    }
+
+    [Fact]
+    public void OneChannelNeedsNoSplit()
+    {
+        var arguments = FfmpegCommands.ExtractChannels16k("in.mkv", 0, [("FC", "fc.wav")], 2.5);
+        Assert.Equal("[0:a:0]pan=mono|c0=FC,volume=2.5[o0]", ArgList.Next(arguments, "-filter_complex"));
+    }
+
+    [Fact]
+    public void ListenToChannelsMakesEveryClipInOneRead()
+    {
+        var arguments = FfmpegCommands.ChannelPreviews("in.mkv", 0, [("FC", "fc.wav"), (null, "mix.wav")], 600, 20);
+
+        Assert.Equal("600", ArgList.Next(arguments, "-ss"));
+        Assert.Equal("20", ArgList.Next(arguments, "-t"));
+        Assert.Equal("[0:a:0]asplit=2[s0][s1];[s0]pan=stereo|c0=FC|c1=FC[o0];[s1]aformat=channel_layouts=stereo[o1]",
+            ArgList.Next(arguments, "-filter_complex"));
     }
 }

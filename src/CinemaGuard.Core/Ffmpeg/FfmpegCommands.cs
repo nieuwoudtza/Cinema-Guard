@@ -89,13 +89,58 @@ public static class FfmpegCommands
         return arguments;
     }
 
-    public static IReadOnlyList<string> ExtractChannel16k(string inputPath, int audioOrdinal, string channel, double gain, string targetPath) =>
-    [
-        "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", "-i", inputPath,
-        "-map", $"0:a:{audioOrdinal}", "-vn", "-sn", "-dn",
-        "-af", $"pan=mono|c0={channel},volume={gain.ToString("0.0", CultureInfo.InvariantCulture)}",
-        "-ar", "16000", "-c:a", "pcm_s16le", targetPath,
-    ];
+    /// <summary>
+    /// Every channel asked for, each as its own 16 kHz mono wav, in one read of the file: decoding the track once
+    /// rather than once a channel is what makes the channel step quick.
+    /// </summary>
+    public static IReadOnlyList<string> ExtractChannels16k(
+        string inputPath, int audioOrdinal, IReadOnlyList<(string Channel, string TargetPath)> channels, double gain)
+    {
+        var volume = gain.ToString("0.0", CultureInfo.InvariantCulture);
+        var arguments = new List<string> { "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", "-i", inputPath };
+
+        arguments.Add("-filter_complex");
+        arguments.Add(SplitGraph(audioOrdinal, channels.Select(c => $"pan=mono|c0={c.Channel},volume={volume}").ToList()));
+
+        for (var i = 0; i < channels.Count; i++)
+            arguments.AddRange(["-map", $"[o{i}]", "-ar", "16000", "-c:a", "pcm_s16le", channels[i].TargetPath]);
+
+        return arguments;
+    }
+
+    /// <summary>
+    /// The same stretch of several channels (each through both speakers) and of the whole track (null, folded to
+    /// stereo), each as its own wav, in one read of the file.
+    /// </summary>
+    public static IReadOnlyList<string> ChannelPreviews(
+        string inputPath, int audioOrdinal, IReadOnlyList<(string? Channel, string TargetPath)> channels, double startSeconds, double seconds)
+    {
+        var arguments = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-y",
+            "-ss", startSeconds.ToString("0.###", CultureInfo.InvariantCulture),
+            "-t", seconds.ToString("0.###", CultureInfo.InvariantCulture),
+            "-i", inputPath,
+            "-filter_complex",
+            SplitGraph(audioOrdinal, channels.Select(c => c.Channel is null ? "aformat=channel_layouts=stereo" : $"pan=stereo|c0={c.Channel}|c1={c.Channel}").ToList()),
+        };
+
+        for (var i = 0; i < channels.Count; i++)
+            arguments.AddRange(["-map", $"[o{i}]", "-c:a", "pcm_s16le", channels[i].TargetPath]);
+
+        return arguments;
+    }
+
+    /// <summary>The track split into one branch per filter, the branches labelled [o0], [o1], ...</summary>
+    internal static string SplitGraph(int audioOrdinal, IReadOnlyList<string> filters)
+    {
+        if (filters.Count == 1) return $"[0:a:{audioOrdinal}]{filters[0]}[o0]";
+
+        var graph = new System.Text.StringBuilder($"[0:a:{audioOrdinal}]asplit={filters.Count}");
+        for (var i = 0; i < filters.Count; i++) graph.Append($"[s{i}]");
+        for (var i = 0; i < filters.Count; i++) graph.Append($";[s{i}]{filters[i]}[o{i}]");
+        return graph.ToString();
+    }
 
     /// <summary>
     /// A stretch of one channel as a wav to listen to, played through both speakers; the whole track,

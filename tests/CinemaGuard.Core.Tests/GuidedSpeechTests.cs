@@ -115,6 +115,52 @@ public class GuidedSpeechTests
     }
 
     [Fact]
+    public void SeveralChannelsShareOneCallAndEachGetsBackOnlyItsOwnWords()
+    {
+        var left = Path.Combine(Path.GetTempPath(), $"cg-guided-{Guid.NewGuid():N}-FL.wav");
+        var right = Path.Combine(Path.GetTempPath(), $"cg-guided-{Guid.NewGuid():N}-FR.wav");
+        var joined = left + ".joined.wav";
+
+        try
+        {
+            WriteWav(left, 16000, 60);
+            WriteWav(right, 16000, 60);
+
+            WindowMap map;
+            using (var fl = new MonoWavReader(left))
+            using (var fr = new MonoWavReader(right))
+            {
+                IReadOnlyList<AudioWindow> windows = [new AudioWindow(10, 14)];
+                map = GuidedSpeech.WriteJoined([("FL", fl, windows), ("FR", fr, windows)], joined);
+            }
+
+            // FL 0-4 s, silence, FR 5-9 s.
+            Assert.Equal(9, map.JoinedSeconds, 3);
+
+            var transcript = new PhononResult
+            {
+                Segments = [new PhononSegment { Start = 1, End = 2, Text = "fuck" }, new PhononSegment { Start = 6, End = 7, Text = "shit" }],
+                Words = [new PhononWord { Start = 1, End = 2, Text = "fuck" }, new PhononWord { Start = 6, End = 7, Text = "shit" }],
+            };
+
+            var fromLeft = map.MapBack(transcript, "FL");
+            var fromRight = map.MapBack(transcript, "FR");
+
+            Assert.Equal("fuck", Assert.Single(fromLeft.Words).Text);
+            Assert.Equal(11, fromLeft.Words[0].Start, 3);
+            Assert.Equal("shit", Assert.Single(fromRight.Words).Text);
+            Assert.Equal(11, fromRight.Words[0].Start, 3);
+            Assert.Equal("shit", Assert.Single(fromRight.Segments).Text);
+        }
+        finally
+        {
+            File.Delete(left);
+            File.Delete(right);
+            File.Delete(joined);
+        }
+    }
+
+    [Fact]
     public void AWordTheGuidedPassHeardIsTimedByItAndOneItMissedFallsBackToTheSubtitle()
     {
         var cues = new List<Cue> { Cue(100, 102, "What the fuck?"), Cue(200, 202, "Oh shit.") };
