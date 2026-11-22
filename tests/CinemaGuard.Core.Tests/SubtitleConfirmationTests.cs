@@ -41,6 +41,48 @@ public class SubtitleConfirmationTests
     }
 
     [Fact]
+    public void AFormOfTheWordOnScreenConfirmsIt()
+    {
+        var options = new HitCollectorOptions(["JESUS"], ["GOD", "GODDAMN", "GODDAM", "FUCK", "FUCKING", "FUCKWITS"], 500, 500, 150, 250);
+        var cues = new List<Cue>
+        {
+            Cue(4764.803, 4767.763, "fuckwits wasted decades of\nyour lives on."), // Becky 1:19:24, heard as "fuck wits"
+            Cue(1122.0, 1125.0, "that stretches over half a goddamn century?"), // heard as "god damn"
+            Cue(1913.0, 1914.0, "Fuck."),                                         // heard as "fucking"
+            Cue(3877.541, 3880.290, "Godzilla breathed fire,"),                   // not a filtered word: no confirmation
+        };
+
+        var kept = SubtitleConfirmation.OnScreen(
+            [Heard(4764.9, 4765.2, "FUCK"), Heard(1123.5, 1123.8, "GOD"), Heard(1913.1, 1913.5, "FUCKING"), Heard(3877.6, 3877.9, "GOD")],
+            cues, InStep, options, []);
+
+        Assert.Equal(["FUCK", "GOD", "FUCKING"], kept.Select(hit => hit.Label));
+    }
+
+    [Fact]
+    public void GuidedMatchesALineToTheWordWhereItSitsInTheLine()
+    {
+        // Switzerland 0:19:07: both GODs the model heard touch the line "Oh, God."; the word sits at its end.
+        var cues = new List<Cue> { Cue(1148.189, 1150.567, "Oh, God.") };
+        var dropped = new List<SubtitleConfirmation.Dropped>();
+
+        var kept = SubtitleConfirmation.MatchLineCounts([Heard(1147.29, 1148.57), Heard(1149.42, 1150.94)], cues, Options(), 2.0, dropped);
+
+        Assert.Equal(1149.42, Math.Round(Assert.Single(kept).Start + 0.15, 2));
+    }
+
+    [Fact]
+    public void GuidedTakesAFormOfTheWordAsTheLinesWord()
+    {
+        var options = new HitCollectorOptions([], ["FUCK", "FUCKING"], 500, 500, 150, 250);
+
+        // Becky 0:08:37: "Ah, fuck." heard as "fucking".
+        var kept = SubtitleConfirmation.MatchLineCounts([Heard(517.2, 517.6, "FUCKING")], [Cue(516.603, 517.603, "Ah, fuck.")], options, 2.0, []);
+
+        Assert.Single(kept);
+    }
+
+    [Fact]
     public void AMaskedWordOnScreenCountsAsAnyWord()
     {
         var kept = SubtitleConfirmation.OnScreen([Heard(10.5, 10.9, "FUCK")], [Cue(10, 12, "What the f***?")], InStep, Options(), []);

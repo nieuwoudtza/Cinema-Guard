@@ -31,6 +31,7 @@ public static class SubtitleConfirmation
             .OrderBy(line => line.Start)
             .ToList();
 
+        var entries = Entries(options);
         var kept = new List<Hit>(transcriptHits.Count);
 
         foreach (var hit in transcriptHits)
@@ -44,7 +45,7 @@ public static class SubtitleConfirmation
             var (from, to) = Spoken(hit, options);
             var shown = lines.Where(line => line.Start - LeewaySeconds <= to && from <= line.End + LeewaySeconds).ToList();
 
-            if (shown.Count == 0 || shown.Any(line => Has(line.Text, hit.Label)))
+            if (shown.Count == 0 || shown.Any(line => Has(line.Text, hit.Label, entries)))
             {
                 kept.Add(hit);
                 continue;
@@ -65,11 +66,10 @@ public static class SubtitleConfirmation
     public static List<Hit> MatchLineCounts(
         IReadOnlyList<Hit> transcriptHits, IReadOnlyList<Cue> cues, HitCollectorOptions options, double reachSeconds, List<Dropped> dropped)
     {
-        var full = options.WordsFull.ToHashSet(StringComparer.Ordinal);
-        var single = options.WordsSingle.Where(w => !full.Contains(w)).ToList();
+        var entries = Entries(options);
 
-        // Every filtered word the lines have: (line start, line end, entry, masked).
-        var said = new List<(double Start, double End, string Entry, bool Masked)>();
+        // Every filtered word the lines have: its line, where in the line it sits (by its share of the text), its entry.
+        var said = new List<(double Start, double End, double Estimate, string Entry, bool Masked)>();
 
         foreach (var cue in cues)
         {
@@ -80,16 +80,18 @@ public static class SubtitleConfirmation
             var formatted = SubtitleFormatter.FormatCue(cue.Text, keepMasks: true);
             if (formatted.Length == 0) continue;
 
-            foreach (var match in SwearMatcher.Find(formatted, full).Concat(SwearMatcher.Find(formatted, single)))
-                said.Add((start, end, match.Entry, false));
+            double At(WordMatch match) => start + (match.Index + match.Length / 2.0) / formatted.Length * (end - start);
 
-            foreach (var _ in SwearMatcher.FindMasked(formatted))
-                said.Add((start, end, SwearMatcher.MaskedLabel, true));
+            foreach (var match in SwearMatcher.Find(formatted, entries))
+                said.Add((start, end, At(match), match.Entry, false));
+
+            foreach (var match in SwearMatcher.FindMasked(formatted))
+                said.Add((start, end, At(match), SwearMatcher.MaskedLabel, true));
         }
 
-        // Every pairing of a heard word with a line's word it could be, nearest first; a masked word (f***) is any word,
-        // so a named one is preferred.
-        var pairs = new List<(int Hit, int Said, double Distance, bool Masked)>();
+        // Every pairing of a heard word with a line's word it could be: nearest its line first, then nearest where it
+        // sits in the line; a masked word (f***) is any word, so a named one is preferred.
+        var pairs = new List<(int Hit, int Said, double Distance, double FromEstimate, bool Masked)>();
 
         for (var h = 0; h < transcriptHits.Count; h++)
         {
@@ -101,17 +103,17 @@ public static class SubtitleConfirmation
             for (var s = 0; s < said.Count; s++)
             {
                 var line = said[s];
-                if (!line.Masked && !string.Equals(line.Entry, hit.Label, StringComparison.Ordinal)) continue;
+                if (!line.Masked && !Related(line.Entry, hit.Label)) continue;
 
                 var distance = Math.Max(0, Math.Max(line.Start - to, from - line.End));
-                if (distance <= reachSeconds) pairs.Add((h, s, distance, line.Masked));
+                if (distance <= reachSeconds) pairs.Add((h, s, distance, Math.Abs((from + to) / 2 - line.Estimate), line.Masked));
             }
         }
 
         var matchedHits = new HashSet<int>();
         var usedSaid = new HashSet<int>();
 
-        foreach (var pair in pairs.OrderBy(p => p.Distance).ThenBy(p => p.Masked))
+        foreach (var pair in pairs.OrderBy(p => p.Distance).ThenBy(p => p.Masked).ThenBy(p => p.FromEstimate))
         {
             if (matchedHits.Contains(pair.Hit) || usedSaid.Contains(pair.Said)) continue;
             matchedHits.Add(pair.Hit);
@@ -144,8 +146,20 @@ public static class SubtitleConfirmation
         return to >= from ? (from, to) : ((from + to) / 2, (from + to) / 2);
     }
 
-    private static bool Has(string text, string label) =>
-        SwearMatcher.Find(text, [label]).Count > 0 || SwearMatcher.FindMasked(text).Count > 0;
+    private static List<string> Entries(HitCollectorOptions options) =>
+        options.WordsFull.Concat(options.WordsSingle).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// The line has the word, or a form of it: the model often splits or shortens a word the subtitles write whole
+    /// ("fuckwits" heard as "fuck wits", "goddamn" as "god damn", "goddam" for "goddamn"). Only filtered words count
+    /// as forms, so "Godzilla" never confirms GOD.
+    /// </summary>
+    private static bool Has(string text, string label, IReadOnlyCollection<string> entries) =>
+        SwearMatcher.FindMasked(text).Count > 0 || SwearMatcher.Find(text, entries).Any(match => Related(match.Entry, label));
+
+    /// <summary>One filtered word is a form of the other: FUCK and FUCKING, GOD and GODDAMN, GODDAM and GODDAMN.</summary>
+    internal static bool Related(string a, string b) =>
+        a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal);
 
     private static string Shorten(string text) => text.Length <= 80 ? text : text[..80] + "…";
 }
