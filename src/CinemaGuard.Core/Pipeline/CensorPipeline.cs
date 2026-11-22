@@ -171,10 +171,15 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
 
         PhononResult? english = null;
         PhononResult? multilingual = null;
+        GuidedPass? guided = null;
 
         if (item.GenerateSubtitles)
         {
-            (english, multilingual) = await TranscribeAsync(item, settings, probe, audio, ffmpeg, work, fileProgress, features, cancellationToken);
+            if (WantsGuidedPass(item, settings, audio, probe, subtitleCues) is { } windows)
+                guided = await TranscribeGuidedAsync(item, settings, audio, windows, ffmpeg, work, fileProgress, features, cancellationToken);
+
+            if (guided is not null) english = guided.Transcript;
+            else (english, multilingual) = await TranscribeAsync(item, settings, probe, audio, ffmpeg, work, fileProgress, features, cancellationToken);
         }
         else
         {
@@ -216,7 +221,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
 
         var options = HitCollectorOptions.From(settings);
 
-        var hits = HitCollector.Collect(
+        HitSet Collect() => HitCollector.Collect(
             options,
             probe.DurationSeconds,
             audio.OffsetSeconds,
@@ -224,7 +229,30 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             multilingual,
             subtitleCues,
             legacyOneWord,
-            settings.AlignSubtitleFiles);
+            settings.AlignSubtitleFiles,
+            partialTranscript: guided is not null);
+
+        var hits = Collect();
+        string? guidedFallback = null;
+
+        if (guided is not null && guided.Windows.Count > 0)
+        {
+            var (heard, total) = GuidedSpeech.Coverage(hits, subtitleCues!, options);
+            Log.Info($"{item.Stem}: the guided pass heard {heard} of the subtitles' {total} single words.");
+
+            if (GuidedSpeech.LooksOutOfSync(heard, total))
+            {
+                // The windows missed the speech: the subtitles are out of step with this audio (another cut, another
+                // frame rate). The whole film is heard instead, and the subtitles aligned to it as usual.
+                Log.Warn($"{item.Stem}: the speech model heard only {heard} of the subtitles' {total} words around their lines; the subtitles look out of step with the audio, so the whole film is transcribed instead.");
+                SetStatus(item, "Subtitles out of step: transcribing the whole film");
+
+                guided = null;
+                (english, multilingual) = await TranscribeAsync(item, settings, probe, audio, ffmpeg, work, fileProgress, features, cancellationToken);
+                hits = Collect();
+                guidedFallback = $"the model heard only {heard} of the subtitles' {total} words around their lines (subtitles out of step?), so the whole film was transcribed";
+            }
+        }
 
         item.Hits = hits;
         item.SyncFit = hits.Fit;
@@ -233,8 +261,13 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             item.SubtitleDetail = item.SubtitleSource == "Generated" ? "made from the speech model's transcript" : item.SubtitleSource.ToLowerInvariant();
 
         item.RunDetails.Add("Subtitles: " + (item.SubtitleDetail ?? "none"));
-        item.RunDetails.Add("Speech model: " + DescribeTranscript(settings, english, fileProgress.Has(PrimaryPassStep)));
-        item.RunDetails.Add("Word matching: " + DescribeMatching(settings, hits, english, subtitleCues));
+        item.RunDetails.Add("Speech model: " + (guided is not null
+            ? DescribeGuided(settings, guided, probe.DurationSeconds)
+            : DescribeTranscript(settings, english, fileProgress.Has(PrimaryPassStep))));
+        if (guidedFallback is not null) item.RunDetails.Add("Subtitle-guided speech: " + guidedFallback);
+        item.RunDetails.Add("Word matching: " + (guided is not null
+            ? "the speech model heard only the stretches around the subtitles' words, so a word it heard is timed by it and one it missed is placed by where it sits in its line"
+            : DescribeMatching(settings, hits, english, subtitleCues)));
 
         foreach (var word in hits.Trimmed ?? [])
             Log.Info(string.Create(CultureInfo.InvariantCulture,
@@ -259,6 +292,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             Hits = hits,
             Occurrences = occurrences,
             Transcribed = fileProgress.Has(PrimaryPassStep) || fileProgress.Has(SecondPassStep),
+            GuidedWindows = guided?.Windows,
             Elapsed = stopwatch.Elapsed,
             SettingsKey = ScanResult.KeyFor(settings),
             Ffmpeg = ffmpeg,
@@ -423,7 +457,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
                 if (vocals)
                 {
                     var perChannel = await BuildVocalsRangesAsync(
-                        item, settings, probe, audio, hits, scan.Occurrences, subtitleCues, english!, ffmpeg, work, fileProgress, features, cancellationToken);
+                        item, settings, probe, audio, hits, scan.Occurrences, subtitleCues, english!, ffmpeg, work, fileProgress, features, scan.GuidedWindows, cancellationToken);
 
                     if (perChannel.Count == 0)
                     {
@@ -574,7 +608,9 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         item.Scan = null;
 
         // The file's own time: finding the words and censoring them, not the wait for the review between.
-        RunHistory.Default.Record(StepKind.File, features with { Transcribed = scan.Transcribed }, scan.Elapsed + stopwatch.Elapsed);
+        // A subtitle-guided run takes a fraction of the usual time and would skew the estimate for whole runs.
+        if (!settings.SubtitleGuidedSpeech)
+            RunHistory.Default.Record(StepKind.File, features with { Transcribed = scan.Transcribed }, scan.Elapsed + stopwatch.Elapsed);
 
         if (settings.DeleteOriginalFiles) DeleteOriginals(item, settings.DeleteOriginalsPermanently);
     }
@@ -604,7 +640,9 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         var vocalsChannels = settings.MuteVocalsOnly ? VocalsChannels(audio) : [];
         if (vocalsChannels.Count == 0) return;
 
-        var transcribeSeconds = ExpectedTranscribeSeconds(SpeechService.Plan(settings).Primary, settings, features);
+        // Subtitle-guided, each channel is heard only around the words: a rough share until they are known.
+        var transcribeSeconds = ExpectedTranscribeSeconds(SpeechService.Plan(settings).Primary, settings,
+            settings.SubtitleGuidedSpeech ? features with { DurationSeconds = features.DurationSeconds * 0.15 } : features);
 
         // The centre is only read (to find its words in the other channels), not transcribed again.
         if (ChannelLayouts.HasFrontCenter(audio.Stream.ChannelLayout)) fileProgress.Plan(ChannelAudioStep("FC"), ExpectedExtractSeconds(features));
@@ -709,6 +747,104 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
 
         return (english, multilingual);
     }
+
+    /// <summary>What the subtitle-guided pass heard: its transcript, on the film's timeline, and the stretches it covered.</summary>
+    private sealed record GuidedPass(PhononResult Transcript, IReadOnlyList<AudioWindow> Windows);
+
+    /// <summary>
+    /// The stretches to transcribe when "Transcribe only around the subtitles' words" applies to this file; null to
+    /// transcribe the whole film: the setting is off, there are no subtitles, a whole transcript is already saved
+    /// (better, and free), or the subtitles' words are spread over most of the film.
+    /// </summary>
+    private static List<AudioWindow>? WantsGuidedPass(
+        MediaItem item, AppSettings settings, AudioSelection audio, MediaProbe probe, List<Cue>? subtitleCues)
+    {
+        if (!settings.SubtitleGuidedSpeech) return null;
+
+        if (subtitleCues is not { Count: > 0 })
+        {
+            Log.Info($"{item.Stem}: no subtitles to guide the speech model, so the whole film is transcribed.");
+            return null;
+        }
+
+        var primary = SpeechService.Plan(settings).Primary;
+        if (!settings.AlwaysOverwriteSubtitles &&
+            TranscriptCache.Load(item.CachePathFor(primary.CacheKey), TranscriptSource.ForFile(item.InputPath, primary.CacheKey, audio.Ordinal, settings.DialogueDownmix)) is not null)
+            return null;
+
+        var windows = GuidedSpeech.ForSubtitles(subtitleCues, HitCollectorOptions.From(settings), probe.DurationSeconds);
+
+        if (probe.DurationSeconds > 0 && GuidedSpeech.Covered(windows) > GuidedSpeech.MostOfTheFilm * probe.DurationSeconds)
+        {
+            Log.Info($"{item.Stem}: the subtitles' words are spread over most of the film, so the whole film is transcribed.");
+            return null;
+        }
+
+        return windows;
+    }
+
+    /// <summary>
+    /// Transcribes only <paramref name="windows"/>: the audio is extracted as usual, the windows are joined into one
+    /// short wav, and the model's words are put back on the film's timeline. Not saved as the file's transcript,
+    /// which is a whole one. The multilingual pass, which looks for other languages across the film, is not run.
+    /// </summary>
+    private async Task<GuidedPass> TranscribeGuidedAsync(
+        MediaItem item, AppSettings settings, AudioSelection audio, List<AudioWindow> windows, string ffmpeg, WorkFolder work,
+        FileProgress fileProgress, StepFeatures features, CancellationToken cancellationToken)
+    {
+        if (windows.Count == 0)
+        {
+            Log.Info($"{item.Stem}: the subtitles have no filtered words, so nothing was transcribed (subtitle-guided).");
+            return new GuidedPass(new PhononResult(), windows);
+        }
+
+        var pass = SpeechService.Plan(settings).Primary;
+        var covered = GuidedSpeech.Covered(windows);
+        var guidedFeatures = features with { DurationSeconds = covered + windows.Count * GuidedSpeech.SilenceSeconds };
+
+        fileProgress.Plan(AudioStep, ExpectedExtractSeconds(features));
+        fileProgress.Plan(PrimaryPassStep, ExpectedTranscribeSeconds(pass, settings, guidedFeatures));
+        ShowExpected(item, fileProgress);
+
+        if (speech.Problem(pass, settings) is { } problem) throw new PipelineException(problem);
+
+        SetStatus(item, "Extracting audio for transcription");
+        var wav = work.File("audio16k.wav");
+        var extract = await RunFfmpegStepAsync(
+            item, fileProgress, AudioStep, ffmpeg,
+            FfmpegCommands.ExtractAudio16k(item.InputPath, audio.Ordinal, settings.DialogueDownmix, audio.Stream.ChannelLayout ?? string.Empty, wav),
+            StepKind.ExtractAudio, features, null, cancellationToken);
+
+        if (extract.Cancelled) throw new OperationCanceledException(cancellationToken);
+        if (!extract.Success) throw new PipelineException($"Could not extract the audio: {Tail(extract.StdErr)}");
+
+        var joined = work.File("audio16k-guided.wav");
+        WindowMap map;
+        using (var reader = new MonoWavReader(wav)) map = GuidedSpeech.WriteJoined(reader, windows, joined);
+
+        var label = $"Transcribing {windows.Count} subtitle stretch{(windows.Count == 1 ? string.Empty : "es")} with {pass.DisplayName}";
+        SetStatus(item, label);
+
+        var outcome = await TranscribeStepAsync(
+            item, fileProgress, PrimaryPassStep, pass, joined, guidedFeatures with { DurationSeconds = map.JoinedSeconds }, settings,
+            line => ShowEngineLine(item, label, line), cancellationToken, recordHistory: false);
+
+        RecordPass(item, pass, outcome);
+        var transcript = map.MapBack(outcome.Result);
+
+        Log.Info(string.Create(CultureInfo.InvariantCulture,
+            $"{item.Stem}: subtitle-guided pass: {windows.Count} stretches, {covered:0} s of {features.DurationSeconds:0} s ({(features.DurationSeconds > 0 ? covered / features.DurationSeconds * 100 : 0):0.0} %), {transcript.Words.Count} words heard."));
+
+        return new GuidedPass(transcript, windows);
+    }
+
+    internal static string DescribeGuidedText(string names, int stretches, double covered, double duration) =>
+        stretches == 0
+            ? $"{names}, not run: the subtitles have no filtered words (subtitle-guided)"
+            : $"{names}, only around the subtitles' words: {stretches} stretch{(stretches == 1 ? string.Empty : "es")}, {FormatTime(covered)} of {FormatTime(duration)}";
+
+    private static string DescribeGuided(AppSettings settings, GuidedPass guided, double duration) =>
+        DescribeGuidedText(SpeechService.Plan(settings).Primary.DisplayName, guided.Windows.Count, GuidedSpeech.Covered(guided.Windows), duration);
 
     /// <summary>
     /// Generate is unticked: use whatever transcripts this audio already has. The selected model's
@@ -919,6 +1055,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
         WorkFolder work,
         FileProgress fileProgress,
         StepFeatures features,
+        IReadOnlyList<AudioWindow>? guidedWindows,
         CancellationToken cancellationToken)
     {
         var perChannel = new Dictionary<string, IReadOnlyList<TimeRange>>(StringComparer.Ordinal);
@@ -976,9 +1113,44 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
 
                 try
                 {
-                    var transcript = (await TranscribeStepAsync(
-                        item, fileProgress, ChannelStep(channel), SpeechService.Plan(settings).Primary, reader.Path,
-                        features, settings, null, cancellationToken)).Result;
+                    var pass = SpeechService.Plan(settings).Primary;
+                    PhononResult transcript;
+
+                    if (settings.SubtitleGuidedSpeech)
+                    {
+                        // Only around the words: those found, and the stretches the guided pass heard.
+                        var windows = GuidedSpeech.Merge(
+                            (guidedWindows ?? []).Concat(GuidedSpeech.ForHits(hits.Hits, probe.DurationSeconds)), probe.DurationSeconds);
+
+                        if (windows.Count == 0)
+                        {
+                            transcript = new PhononResult();
+                            fileProgress.Complete(ChannelStep(channel));
+                            ShowProgress(item, fileProgress);
+                        }
+                        else
+                        {
+                            var joined = work.File($"channel-{channel}-guided.wav");
+                            var map = GuidedSpeech.WriteJoined(reader, windows, joined);
+                            var channelFeatures = features with { DurationSeconds = map.JoinedSeconds };
+
+                            fileProgress.Plan(ChannelStep(channel), ExpectedTranscribeSeconds(pass, settings, channelFeatures));
+                            ShowExpected(item, fileProgress);
+
+                            transcript = map.MapBack((await TranscribeStepAsync(
+                                item, fileProgress, ChannelStep(channel), pass, joined,
+                                channelFeatures, settings, null, cancellationToken, recordHistory: false)).Result);
+
+                            Log.Info(string.Create(CultureInfo.InvariantCulture,
+                                $"{item.Stem}: channel {channel} heard only around the words: {windows.Count} stretches, {GuidedSpeech.Covered(windows):0} s."));
+                        }
+                    }
+                    else
+                    {
+                        transcript = (await TranscribeStepAsync(
+                            item, fileProgress, ChannelStep(channel), pass, reader.Path,
+                            features, settings, null, cancellationToken)).Result;
+                    }
 
                     var (trimmed, _) = StretchedWords.Trim(transcript, HitSource.English, subtitleCues, hits.CaptionFit ?? hits.Fit);
                     channelHits.AddRange(HitCollector.FromTranscript(trimmed, HitSource.English, options));
@@ -1348,7 +1520,7 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
     /// </summary>
     private async Task<SpeechOutcome> TranscribeStepAsync(
         MediaItem item, FileProgress fileProgress, string step, SpeechPass pass, string wav, StepFeatures features,
-        AppSettings settings, Action<string>? status, CancellationToken cancellationToken)
+        AppSettings settings, Action<string>? status, CancellationToken cancellationToken, bool recordHistory = true)
     {
         var device = speech.DeviceName(pass, settings);
         var expected = ExpectedTranscribeSeconds(pass, settings, features);
@@ -1384,8 +1556,9 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
                 ShowProgress(item, fileProgress);
             });
 
-            // A quiet fall back to the CPU ran on another device than the one the time is kept for.
-            if (outcome.Note is null)
+            // A quiet fall back to the CPU ran on another device than the one the time is kept for. Short joined
+            // stretches (subtitle-guided) are mostly the model's start-up and would skew the speed for whole films.
+            if (outcome.Note is null && recordHistory)
                 RunHistory.Default.Record(StepKind.Transcribe, features with { Engine = RunHistory.EngineKey(pass, device) }, stopwatch.Elapsed);
 
             fileProgress.Complete(step);

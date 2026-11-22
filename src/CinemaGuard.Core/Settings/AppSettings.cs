@@ -94,6 +94,12 @@ public sealed class AppSettings
     public double MaxCps { get; set; } = 21.0;
     public DownmixMode DialogueDownmix { get; set; } = DownmixMode.Plain;
 
+    /// <summary>
+    /// A film with subtitles is transcribed only around the lines with filtered words, and each dialogue channel only
+    /// around the words found (see <see cref="Pipeline.GuidedSpeech"/>). Much faster; a word the subtitles leave out is missed.
+    /// </summary>
+    public bool SubtitleGuidedSpeech { get; set; }
+
     // Speech model (the Models page)
     /// <summary>A catalogue model id, <see cref="SpeechCatalog.PairId"/> (the default) or <see cref="SpeechCatalog.RemoteId"/>.</summary>
     public string SpeechModel { get; set; } = SpeechCatalog.PairId;

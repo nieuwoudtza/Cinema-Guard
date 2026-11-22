@@ -33,6 +33,9 @@ public sealed class ScanResult
     /// <summary>The speech model ran in the scan, rather than a saved transcript being read.</summary>
     public required bool Transcribed { get; init; }
 
+    /// <summary>The stretches the speech model heard, when it heard only those around the subtitles' words; null for a whole transcript.</summary>
+    public IReadOnlyList<AudioWindow>? GuidedWindows { get; init; }
+
     /// <summary>How long the scan took; added to the censoring for the file's time in the run history.</summary>
     public TimeSpan Elapsed { get; set; }
 
@@ -61,5 +64,6 @@ public sealed class ScanResult
         settings.AlignSubtitleFiles,
         settings.PreferredLanguage,
         settings.DialogueDownmix,
+        settings.SubtitleGuidedSpeech,
         string.Join(",", SpeechService.Plan(settings).Passes.Select(pass => pass.CacheKey)));
 }

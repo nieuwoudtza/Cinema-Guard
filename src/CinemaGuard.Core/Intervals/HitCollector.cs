@@ -70,14 +70,19 @@ public static class HitCollector
         PhononResult? multilingual,
         IReadOnlyList<Cue>? subtitleCues,
         IReadOnlyList<Cue>? legacyOneWordCues,
-        bool alignSubtitles)
+        bool alignSubtitles,
+        bool partialTranscript = false)
     {
         var hits = new List<Hit>();
         var transcriptHits = new List<Hit>();
 
+        // A transcript of only the stretches around the subtitles' words (GuidedSpeech) cannot fit or align the
+        // subtitles: the lines between them have no speech to match.
+        if (partialTranscript) alignSubtitles = false;
+
         // Fitted even when the subtitle hits are not moved by it: it tells whether the captions can show where a
         // stretched word really ends. Read from word starts, which a stretch leaves alone.
-        var captionFit = english is not null && subtitleCues is { Count: > 0 }
+        var captionFit = !partialTranscript && english is not null && subtitleCues is { Count: > 0 }
             ? SubtitleAligner.Fit(subtitleCues, english)
             : SyncFit.Identity;
 

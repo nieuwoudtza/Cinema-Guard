@@ -7,6 +7,10 @@ Each release is a `## <version> — <date>` heading followed by one `- ` line pe
 `## Unreleased`; `publish.ps1` turns that heading into the version it releases. The browser extension has its
 own list in [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+- New setting: Transcribe only around the subtitles' words (Settings → Transcription). When a film has subtitles, the speech model hears only a few seconds around each line with a filtered word instead of the whole film, and with Mute only the dialogue channels each channel is heard only around the words. Much faster; a word the subtitles leave out is missed. Subtitles out of step with the audio are noticed, and the whole film is transcribed instead. Suggested by Willem.
+
 ## 2026.11.10.1 — 10 November 2026
 
 - What's new: Settings → About lists the changes in every release, and the first start after an update shows what is new since the version you had.

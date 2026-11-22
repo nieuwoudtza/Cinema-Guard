@@ -205,6 +205,12 @@
                                 <Button Content="Change…" Click="ChangeModel_Click" />
                             </controls:SettingRow>
 
+                            <controls:SettingRow
+                                Header="Transcribe only around the subtitles' words"
+                                Description="Much faster. When a film has subtitles, the speech model hears only a few seconds around each subtitle line with a filtered word, not the whole film. With Mute only the dialogue channels on, each channel is also heard only around the words. A word the subtitles leave out or soften is missed, and other languages are not checked. If the model hears too few of the subtitles' words (the subtitles are out of step with the audio), the whole film is transcribed instead. A film without subtitles is always transcribed in full.">
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.S.SubtitleGuidedSpeech, Mode=TwoWay}" OnContent="On" OffContent="Off" />
+                            </controls:SettingRow>
+
                             <controls:SettingRow Header="Hotwords" Description="Names and terms the model tends to misspell, comma separated (max 25). Phonon and servers use them; Whisper takes them as a hint; Parakeet ignores them.">
                                 <TextBox Width="360" Text="{x:Bind ViewModel.S.PhononHotwords, Mode=TwoWay}" PlaceholderText="optional" />
                             </controls:SettingRow>
