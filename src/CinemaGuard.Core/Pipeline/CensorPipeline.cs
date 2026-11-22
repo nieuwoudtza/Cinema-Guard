@@ -232,7 +232,8 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
             settings.AlignSubtitleFiles,
             partialTranscript: guided is not null,
             trustSubtitlesOnScreen: settings.TrustSubtitlesOnScreen,
-            guidedReachSeconds: GuidedSpeech.PadSeconds(settings));
+            guidedReachSeconds: GuidedSpeech.PadSeconds(settings),
+            matchSubtitleCounts: settings.MatchSubtitleWordCounts);
 
         var hits = Collect();
         string? guidedFallback = null;
@@ -1204,8 +1205,17 @@ public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, S
                     {
                         if (guidedWindows is not null)
                             heard = SubtitleConfirmation.MatchLineCounts(heard, subtitleCues, options, GuidedSpeech.PadSeconds(settings), dropped);
-                        else if (settings.TrustSubtitlesOnScreen)
-                            heard = SubtitleConfirmation.OnScreen(heard, subtitleCues, hits.CaptionFit ?? SyncFit.Identity, options, dropped);
+                        else
+                        {
+                            var fit = hits.CaptionFit ?? SyncFit.Identity;
+
+                            if (settings.TrustSubtitlesOnScreen)
+                                heard = SubtitleConfirmation.OnScreen(heard, subtitleCues, fit, options, dropped);
+
+                            if (settings.MatchSubtitleWordCounts)
+                                heard = SubtitleConfirmation.MatchLineCounts(
+                                    heard, subtitleCues, options, SubtitleConfirmation.FullReachSeconds, dropped, fit, keepWithoutLine: true);
+                        }
                     }
 
                     foreach (var word in dropped)

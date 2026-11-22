@@ -74,7 +74,8 @@ public static class HitCollector
         bool alignSubtitles,
         bool partialTranscript = false,
         bool trustSubtitlesOnScreen = false,
-        double guidedReachSeconds = 2.0)
+        double guidedReachSeconds = 2.0,
+        bool matchSubtitleCounts = false)
     {
         var hits = new List<Hit>();
         var transcriptHits = new List<Hit>();
@@ -112,8 +113,15 @@ public static class HitCollector
         {
             if (partialTranscript)
                 transcriptHits = SubtitleConfirmation.MatchLineCounts(transcriptHits, subtitleCues, options, guidedReachSeconds, dropped);
-            else if (trustSubtitlesOnScreen)
-                transcriptHits = SubtitleConfirmation.OnScreen(transcriptHits, subtitleCues, captionFit, options, dropped);
+            else
+            {
+                if (trustSubtitlesOnScreen)
+                    transcriptHits = SubtitleConfirmation.OnScreen(transcriptHits, subtitleCues, captionFit, options, dropped);
+
+                if (matchSubtitleCounts)
+                    transcriptHits = SubtitleConfirmation.MatchLineCounts(
+                        transcriptHits, subtitleCues, options, SubtitleConfirmation.FullReachSeconds, dropped, captionFit, keepWithoutLine: true);
+            }
         }
 
         hits.AddRange(transcriptHits);

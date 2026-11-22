@@ -12,6 +12,12 @@ public static class SubtitleConfirmation
     /// <summary>Subtitles are often shown a little before or after the line is spoken.</summary>
     public const double LeewaySeconds = 0.3;
 
+    /// <summary>
+    /// Full transcript: how far from a line with the word a heard copy of it is counted against that line. Further off,
+    /// it is a word of its own (a scream between lines) and kept.
+    /// </summary>
+    public const double FullReachSeconds = 1.0;
+
     /// <summary>A word the model heard, and why the subtitles say it was not said.</summary>
     public sealed record Dropped(Hit Hit, string Reason);
 
@@ -63,9 +69,21 @@ public static class SubtitleConfirmation
     /// the model heard more often than the lines around it say (a second GOD for one "Oh, God.") is dropped.
     /// </summary>
     /// <param name="reachSeconds">How far from its line a word may be heard: the audio the guided pass heard around it.</param>
+    /// <param name="fit">
+    /// Full transcript: puts the lines on the transcript's timeline; nothing is dropped unless it was accepted. Null for
+    /// the guided transcript, which is on the subtitles' own timeline.
+    /// </param>
+    /// <param name="keepWithoutLine">
+    /// Full transcript: a word with no line of it within reach (a scream between lines) is kept, and only a word heard
+    /// more often than the line beside it has is dropped. Each model's words are counted on their own, as both hear the
+    /// same word.
+    /// </param>
     public static List<Hit> MatchLineCounts(
-        IReadOnlyList<Hit> transcriptHits, IReadOnlyList<Cue> cues, HitCollectorOptions options, double reachSeconds, List<Dropped> dropped)
+        IReadOnlyList<Hit> transcriptHits, IReadOnlyList<Cue> cues, HitCollectorOptions options, double reachSeconds, List<Dropped> dropped,
+        SyncFit? fit = null, bool keepWithoutLine = false)
     {
+        if (fit is { Accepted: false }) return [.. transcriptHits];
+
         var entries = Entries(options);
 
         // Every filtered word the lines have: its line, where in the line it sits (by its share of the text), its entry.
@@ -73,8 +91,8 @@ public static class SubtitleConfirmation
 
         foreach (var cue in cues)
         {
-            var start = cue.Start.TotalSeconds;
-            var end = cue.End.TotalSeconds;
+            var start = fit?.Map(cue.Start.TotalSeconds) ?? cue.Start.TotalSeconds;
+            var end = fit?.Map(cue.End.TotalSeconds) ?? cue.End.TotalSeconds;
             if (end <= start) continue;
 
             var formatted = SubtitleFormatter.FormatCue(cue.Text, keepMasks: true);
@@ -111,22 +129,24 @@ public static class SubtitleConfirmation
         }
 
         var matchedHits = new HashSet<int>();
-        var usedSaid = new HashSet<int>();
+        var usedSaid = new HashSet<(HitSource, int)>();
 
         foreach (var pair in pairs.OrderBy(p => p.Distance).ThenBy(p => p.Masked).ThenBy(p => p.FromEstimate))
         {
-            if (matchedHits.Contains(pair.Hit) || usedSaid.Contains(pair.Said)) continue;
+            var source = transcriptHits[pair.Hit].Source;
+            if (matchedHits.Contains(pair.Hit) || usedSaid.Contains((source, pair.Said))) continue;
             matchedHits.Add(pair.Hit);
-            usedSaid.Add(pair.Said);
+            usedSaid.Add((source, pair.Said));
         }
 
+        var withLine = pairs.Select(pair => pair.Hit).ToHashSet();
         var kept = new List<Hit>(transcriptHits.Count);
 
         for (var h = 0; h < transcriptHits.Count; h++)
         {
             var hit = transcriptHits[h];
 
-            if (!Checked(hit) || matchedHits.Contains(h)) kept.Add(hit);
+            if (!Checked(hit) || matchedHits.Contains(h) || (keepWithoutLine && !withLine.Contains(h))) kept.Add(hit);
             else dropped.Add(new Dropped(hit, "the subtitle lines around it have it fewer times than the model heard it"));
         }
 

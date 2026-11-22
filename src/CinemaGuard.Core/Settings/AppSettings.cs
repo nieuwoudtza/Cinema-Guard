@@ -113,6 +113,14 @@ public sealed class AppSettings
     /// </summary>
     public bool TrustSubtitlesOnScreen { get; set; } = true;
 
+    /// <summary>
+    /// A word the speech model heard more often around a subtitle line than the line has it (two GODs for one
+    /// "Oh, God.") is muted only as often as the line has it, the copies nearest where it sits in the line. Words a
+    /// second or more from any line with the word (screams) are kept. Only for subtitles that line up with the speech.
+    /// Subtitle-guided runs always do this. On by default (owner, 2026-11-22).
+    /// </summary>
+    public bool MatchSubtitleWordCounts { get; set; } = true;
+
     // Speech model (the Models page)
     /// <summary>A catalogue model id, <see cref="SpeechCatalog.PairId"/> (the default) or <see cref="SpeechCatalog.RemoteId"/>.</summary>
     public string SpeechModel { get; set; } = SpeechCatalog.PairId;

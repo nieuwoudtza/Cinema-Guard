@@ -72,6 +72,36 @@ public class SubtitleConfirmationTests
     }
 
     [Fact]
+    public void AFullTranscriptKeepsOnlyAsManyOfAWordAsTheLineHasButKeepsScreamsAwayFromIt()
+    {
+        // Switzerland 0:19:07, full run: both models heard GOD twice around one "Oh, God."; a scream 5 s later has no line.
+        var cues = new List<Cue> { Cue(1148.189, 1150.567, "Oh, God.") };
+        var dropped = new List<SubtitleConfirmation.Dropped>();
+
+        var kept = SubtitleConfirmation.MatchLineCounts(
+            [
+                Heard(1147.29, 1148.57), Heard(1149.42, 1150.94),
+                Heard(1147.19, 1148.55, source: HitSource.Multilingual), Heard(1149.39, 1150.83, source: HitSource.Multilingual),
+                Heard(1155.0, 1156.0),
+            ],
+            cues, Options(), SubtitleConfirmation.FullReachSeconds, dropped, InStep, keepWithoutLine: true);
+
+        // One per model at the line (each model counted on its own), and the scream.
+        Assert.Equal([1149.42, 1149.39, 1155.0], kept.Select(hit => Math.Round(hit.Start + 0.15, 2)));
+        Assert.Equal(2, dropped.Count);
+    }
+
+    [Fact]
+    public void AFullTranscriptIsNotCountedAgainstSubtitlesThatDoNotLineUp()
+    {
+        var kept = SubtitleConfirmation.MatchLineCounts(
+            [Heard(1147.29, 1148.57), Heard(1149.42, 1150.94)], [Cue(1148.189, 1150.567, "Oh, God.")], Options(),
+            SubtitleConfirmation.FullReachSeconds, [], SyncFit.Identity, keepWithoutLine: true);
+
+        Assert.Equal(2, kept.Count);
+    }
+
+    [Fact]
     public void GuidedTakesAFormOfTheWordAsTheLinesWord()
     {
         var options = new HitCollectorOptions([], ["FUCK", "FUCKING"], 500, 500, 150, 250);

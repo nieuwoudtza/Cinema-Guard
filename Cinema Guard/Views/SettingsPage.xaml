@@ -223,6 +223,12 @@
                                 <ToggleSwitch IsOn="{x:Bind ViewModel.S.TrustSubtitlesOnScreen, Mode=TwoWay}" OnContent="On" OffContent="Off" />
                             </controls:SettingRow>
 
+                            <controls:SettingRow
+                                Header="Mute a word only as often as the subtitle line has it"
+                                Description="The speech model sometimes hears a word twice where it was said once (two GODs for one &quot;Oh, God.&quot;). On: around a subtitle line, a word is muted only as many times as the line has it, where it sits in the line. A word heard more than a second away from any line with it, such as a scream, is still muted. Only for subtitles that line up with the speech. Transcribe only around the subtitles' words always does this.">
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.S.MatchSubtitleWordCounts, Mode=TwoWay}" OnContent="On" OffContent="Off" />
+                            </controls:SettingRow>
+
                             <controls:SettingRow Header="Hotwords" Description="Names and terms the model tends to misspell, comma separated (max 25). Phonon and servers use them; Whisper takes them as a hint; Parakeet ignores them.">
                                 <TextBox Width="360" Text="{x:Bind ViewModel.S.PhononHotwords, Mode=TwoWay}" PlaceholderText="optional" />
                             </controls:SettingRow>
