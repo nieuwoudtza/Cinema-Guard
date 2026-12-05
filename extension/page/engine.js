@@ -1118,6 +1118,12 @@
         for (const type of ['timeupdate', 'seeked', 'play', 'playing', 'pause', 'ratechange', 'volumechange'])
             document.addEventListener(type, tick, true);
         document.addEventListener('seeking', () => { resetLive(); tick(); }, true);
+
+        // YouTube's mobile site builds its progress bar afresh each time the controls show: the marks go back on at
+        // once, not at the next check of the video a second later.
+        setInterval(() => {
+            if (session?.ranges?.length && !document.querySelector('.cg-markers')) drawMarkers();
+        }, 150);
     }
 
     const api = {

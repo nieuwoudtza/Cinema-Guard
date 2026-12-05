@@ -6,12 +6,13 @@ list under What's new, and the popup points to it after an update.
 Each version is a `## <version> — <date>` heading followed by one `- ` line per change. Add changes under
 `## Unreleased`; `publish-extension.ps1` turns that heading into the version it packs.
 
-## 1.0.6 — 5 December 2026
+## Unreleased
 
 - Ready for phones: the toolbar popup fits the screen, and the options page puts its pages in a bar along the top, with each setting's control under its text when both don't fit on one line.
 - On touch screens, buttons, switches, tick boxes and the detections in the popup are bigger, so they are easy to tap.
 - The keyboard shortcut setting only shows in browsers that have keyboard shortcuts for extensions.
 - Opening another page of the options now starts at its top.
+- Fixed: on YouTube's mobile site (m.youtube.com, as in Brave on a phone) the progress bar had no marks showing where a video will be muted. They show there now, the moment the controls appear.
 
 ## 1.0.5 — 19 November 2026
 

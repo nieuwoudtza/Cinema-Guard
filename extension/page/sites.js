@@ -204,9 +204,15 @@
             if (player && !this.shorts()) syncCaptions(player, engine, this.isAd());
         },
 
+        // The bar the marks go on. YouTube's mobile site (m.youtube.com) draws its own bar, a yt-progress-bar outside
+        // the player; its line is positioned, so the marks sit on it the same way.
         markers() {
             if (this.shorts()) return null;
-            return this.player()?.querySelector('.ytp-progress-bar') || null;
+            const player = this.player();
+            return player?.querySelector('.ytp-progress-bar')
+                || player?.querySelector('.ytProgressBarLineProgressBarLine')
+                || document.querySelector('yt-progress-bar.watch-page-progress-bar .ytProgressBarLineProgressBarLine')
+                || null;
         },
     };
 
