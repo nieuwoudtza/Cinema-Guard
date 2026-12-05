@@ -6,7 +6,7 @@ list under What's new, and the popup points to it after an update.
 Each version is a `## <version> — <date>` heading followed by one `- ` line per change. Add changes under
 `## Unreleased`; `publish-extension.ps1` turns that heading into the version it packs.
 
-## Unreleased
+## 1.0.6 — 5 December 2026
 
 - Ready for phones: the toolbar popup fits the screen, and the options page puts its pages in a bar along the top, with each setting's control under its text when both don't fit on one line.
 - On touch screens, buttons, switches, tick boxes and the detections in the popup are bigger, so they are easy to tap.
