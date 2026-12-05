@@ -1,5 +1,6 @@
+/* 400 px wide, or the screen's width on a phone narrower than that (popup.js sets --popup-width). */
 body {
-    width: 400px;
+    width: var(--popup-width, 400px);
     min-height: 200px;
     max-height: 600px;
     display: flex;
@@ -40,7 +41,7 @@ main {
 .untested a { display: inline-block; margin-top: 4px; font-size: 12px; }
 .notice-actions { display: flex; gap: 8px; }
 .media-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.site { color: var(--text-secondary); font-size: 12px; }
+.site { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .media-head .pill { margin-left: auto; }
 .title {
     display: -webkit-box;
@@ -49,19 +50,21 @@ main {
     overflow: hidden;
     font-weight: 600;
     line-height: 20px;
+    overflow-wrap: anywhere;
 }
 .channel { margin-top: 2px; }
 .message { margin-top: 8px; }
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-.stat { padding: 8px 10px; border-radius: 6px; background: var(--subtle-hover); }
-.stat b { display: block; font: 600 18px/24px var(--font-display); font-variant-numeric: tabular-nums; }
+.stat { min-width: 0; padding: 8px 10px; border-radius: 6px; background: var(--subtle-hover); }
+.stat b { display: block; font: 600 18px/24px var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.actions .button { flex: 1 1 auto; }
+/* A long site name wraps inside its button rather than running out of the card. */
+.actions .button, .notice .button { flex: 1 1 auto; white-space: normal; text-align: center; overflow-wrap: anywhere; }
 
 /* The detections */
-.list-head { display: flex; align-items: baseline; justify-content: space-between; margin: 14px 4px 6px; }
+.list-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; margin: 14px 4px 6px; }
 .list-head h2 { font-size: 14px; font-weight: 600; }
 .hits { padding: 4px; }
 .hit {
@@ -82,7 +85,7 @@ main {
 .hit.active { background: var(--critical-subtle); }
 .hit.dropped { opacity: 0.5; }
 .hit-time { grid-row: span 2; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.hit-word { display: flex; gap: 8px; align-items: baseline; }
+.hit-word { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .hit-word b { font-weight: 600; }
 .hit-line {
     overflow: hidden;
@@ -95,11 +98,28 @@ main {
 .empty { padding: 12px; text-align: center; }
 
 details.log { margin: 12px 4px 0; }
-.log-lines { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; }
+.log-lines { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .log-lines li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 2px 0; }
 .log-lines .num { color: var(--text-tertiary); }
 .log-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 
 .notice { padding: 16px; }
-.notice h2 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.notice h2 { font-size: 14px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
 .notice .button { margin-top: 12px; }
+
+/* A phone narrower than the popup's usual 400 px. */
+.compact .top { padding: 10px 12px; }
+.compact main { padding: 0 8px 8px; }
+.compact .updated { padding: 0 8px 8px; }
+.compact .media { padding: 12px; }
+.compact .stats { gap: 6px; }
+.compact .stat { padding: 8px; }
+.compact .stat b { font-size: 16px; }
+
+/* Touch: rows and buttons tall enough for a finger. */
+@media (pointer: coarse) {
+    .hit { padding: 10px 8px; }
+    .bottom .button { flex: 1; }
+    .updated .dismiss { min-width: 40px; min-height: 40px; }
+    details.log > summary { padding: 8px 0; }
+}

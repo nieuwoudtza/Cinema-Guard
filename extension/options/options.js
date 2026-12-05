@@ -77,14 +77,24 @@
             class: 'nav-item', href: DESKTOP_APP, target: '_blank', rel: 'noreferrer',
             title: 'Cinema Guard for Windows cleans your own video files: muted words and clean subtitles in a new copy.',
         }, icon('desktop'), el('span', null, 'Cinema Guard for Windows', el('span', { class: 'muted', text: 'For your own video files' }))));
+
+        // On a phone the pages are tabs that scroll sideways: keep the open one in view.
+        const strip = document.getElementById('nav-items');
+        const selected = strip.querySelector('.selected');
+        if (selected && strip.scrollWidth > strip.clientWidth) {
+            strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
+        }
     }
 
     async function show() {
         const hash = location.hash.slice(1);
+        const previous = current;
         welcome = hash === 'welcome';
         current = PAGES.some(item => item.id === hash) ? hash : 'filter';
         nav();
         await render();
+        // Another page opens at its top; a redraw of the same page keeps its place.
+        if (current !== previous) window.scrollTo(0, 0);
     }
 
     async function render() {
@@ -122,7 +132,7 @@
             el('div', null,
                 el('div', { style: { fontWeight: 600 }, text: 'Welcome to Cinema Guard' }),
                 el('div', { class: 'muted', text: 'The filter starts with the Windows app\'s defaults. If you use Cinema Guard on Windows, you can bring its words and settings across.' }),
-                el('div', { style: { marginTop: '10px', display: 'flex', gap: '8px' } },
+                el('div', { style: { marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px' } },
                     el('a', { class: 'button accent', href: '#backup', text: 'Import from the Windows app' }),
                     el('a', { class: 'button', href: DESKTOP_APP, target: '_blank', rel: 'noreferrer', text: 'Get the Windows app' }))));
     }
@@ -253,10 +263,11 @@
     }
 
     function settingsPage() {
+        // Browsers on phones have no keyboard shortcuts for extensions, so the setting only shows where they do.
         const shortcut = el('kbd', { text: '…' });
-        chrome.commands.getAll().then(commands => {
+        chrome.commands?.getAll().then(commands => {
             shortcut.textContent = commands.find(item => item.name === 'toggle-filtering')?.shortcut || 'Not set';
-        });
+        }).catch(() => { shortcut.textContent = 'Not set'; });
 
         const censor = el('input', {
             class: 'input char', maxlength: 1, value: settings.censorCharacter, 'aria-label': 'Censor character',
@@ -282,8 +293,8 @@
             intro('How and when Cinema Guard mutes. Changes apply straight away, also to videos already playing.'),
             ...section('Filtering', card(
                 setting('Filtering on', 'Turn off to watch without muting or blanking anything.', switchControl('enabled')),
-                setting('Keyboard shortcut', 'Turns filtering on or off from any tab.', shortcut,
-                    el('button', { class: 'button', onclick: () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }), text: 'Change' })))),
+                chrome.commands ? setting('Keyboard shortcut', 'Turns filtering on or off from any tab.', shortcut,
+                    el('button', { class: 'button', onclick: () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }), text: 'Change' })) : null)),
             ...section('Extra mute', card(
                 padSetting('Single word with an exact time', 'YouTube\'s auto-generated captions give each word its own time.', 'wordBefore', 'wordAfter'),
                 padSetting('Single word, time guessed', 'Written captions: the time is guessed from where the word sits in the line.', 'estimatedBefore', 'estimatedAfter'),

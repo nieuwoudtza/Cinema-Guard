@@ -6,6 +6,13 @@ list under What's new, and the popup points to it after an update.
 Each version is a `## <version> — <date>` heading followed by one `- ` line per change. Add changes under
 `## Unreleased`; `publish-extension.ps1` turns that heading into the version it packs.
 
+## Unreleased
+
+- Ready for phones: the toolbar popup fits the screen, and the options page puts its pages in a bar along the top, with each setting's control under its text when both don't fit on one line.
+- On touch screens, buttons, switches, tick boxes and the detections in the popup are bigger, so they are easy to tap.
+- The keyboard shortcut setting only shows in browsers that have keyboard shortcuts for extensions.
+- Opening another page of the options now starts at its top.
+
 ## 1.0.5 — 19 November 2026
 
 - Choose where Cinema Guard filters, under Sites and channels: everywhere except the sites on your blacklist (the default), or only the sites on your whitelist. Sites paused before are on the blacklist, and sites you had turned on one by one are on the whitelist.

@@ -3,6 +3,14 @@
     const CG = globalThis.__cinemaGuard;
     const { el, icon, clock, duration, displayWord, MUTE_LABELS, plural, loadSettings, saveSettings, saveAllowChannels, coverage, withSite, untestedSite, reportLink } = CG.ui;
 
+    // The popup is 400 px wide; on a phone narrower than that it takes the screen's width, with tighter spacing. The
+    // popup sizes itself to its content, so the screen is the only width to go by.
+    const screenWidth = Math.floor(screen.availWidth || screen.width || 400);
+    if (screenWidth < 400) {
+        document.documentElement.style.setProperty('--popup-width', `${screenWidth}px`);
+        document.documentElement.classList.add('compact');
+    }
+
     const main = document.getElementById('main');
     const enabledSwitch = document.getElementById('enabled');
     const params = new URLSearchParams(location.search);

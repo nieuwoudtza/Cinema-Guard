@@ -250,6 +250,17 @@ input.switch[type="checkbox"]:checked::before { left: 23px; background: var(--ac
 details > summary { cursor: pointer; color: var(--text-secondary); user-select: none; }
 details > summary::marker { color: var(--text-tertiary); }
 
+/* Touch screens (phones and tablets): controls big enough for a finger, and no grey flash on a tap. */
+@media (pointer: coarse) {
+    html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+    .button { min-height: 40px; padding-left: 14px; padding-right: 14px; }
+    .input { min-height: 40px; }
+    input[type="checkbox"] { width: 22px; height: 22px; }
+    input.switch[type="checkbox"] { width: 48px; height: 26px; border-radius: 13px; }
+    input.switch[type="checkbox"]::before { top: 6px; left: 6px; width: 12px; height: 12px; }
+    input.switch[type="checkbox"]:checked::before { left: 28px; }
+}
+
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb { background: var(--control-strong); border: 4px solid transparent; border-radius: 6px; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }

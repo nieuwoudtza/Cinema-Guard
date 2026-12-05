@@ -79,7 +79,7 @@ body { min-height: 100vh; }
 
 /* ---- Filter ---- */
 
-.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
 .column { padding: 16px; }
 .column-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .column-head h2 { font-size: 16px; font-weight: 600; line-height: 22px; }
@@ -183,4 +183,86 @@ kbd {
     .nav { width: 56px; }
     .nav-title span, .nav-item span { display: none; }
     .summary { grid-template-columns: 1fr; }
+}
+
+/* ---- Phones ----
+   The navigation pane becomes a bar along the top: the name and the Windows app link, then the pages as tabs that
+   scroll sideways. Settings put their control under the text when both don't fit on one line. */
+
+@media (max-width: 640px) {
+    .shell { flex-direction: column; }
+
+    .nav {
+        z-index: 10;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        align-self: stretch;
+        width: auto;
+        height: auto;
+        padding: 0 8px;
+        background: var(--background);
+        border-bottom: 1px solid var(--divider);
+    }
+    .nav-title { flex: 1; height: 48px; padding: 0 8px; font-size: 14px; font-weight: 600; }
+    .nav-title span { display: inline; }
+
+    .nav-footer { order: 1; margin: 0; padding: 0; border: 0; }
+    .nav-footer .nav-item { justify-content: center; width: 40px; min-height: 40px; padding: 0; }
+    .nav-footer .nav-item > span { display: none; }
+
+    #nav-items {
+        order: 2;
+        display: flex;
+        flex-basis: 100%;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin: 0 -8px;
+        padding: 0 8px 4px;
+    }
+    #nav-items::-webkit-scrollbar { display: none; }
+    #nav-items .nav-item { flex-shrink: 0; gap: 8px; height: 40px; margin: 0; padding: 0 12px; white-space: nowrap; }
+    #nav-items .nav-item span { display: inline; }
+    #nav-items .nav-item.selected { background: transparent; font-weight: 600; }
+    #nav-items .nav-item.selected::before { top: auto; bottom: -4px; left: 12px; right: 12px; width: auto; height: 3px; }
+
+    .content { margin-top: 0; min-height: 0; border: 0; border-radius: 0; }
+    .page { padding: 4px 12px calc(32px + env(safe-area-inset-bottom)); }
+    .page-title { margin: 12px 0 4px; font-size: 24px; line-height: 32px; }
+    .section-header { margin-top: 18px; }
+
+    .setting { flex-wrap: wrap; gap: 8px 16px; padding: 12px 14px; }
+    .setting-text { flex: 1 1 180px; }
+    .setting-control { flex-wrap: wrap; }
+    .setting-control:has(.site-input) { flex: 1 1 100%; }
+    .site-input { flex: 1; width: auto; min-width: 0; }
+    .choice { flex-wrap: nowrap; }
+
+    .column { padding: 14px 12px; }
+    .spellings { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin-left: 0; }
+
+    .summary { gap: 8px; }
+    .summary .card { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; }
+    .summary b { font-size: 22px; line-height: 30px; }
+
+    .chart { gap: 2px; height: 120px; padding: 12px 12px 8px; }
+    .chart-axis { padding: 0 12px 10px; }
+    .bars .setting { flex-wrap: nowrap; gap: 10px; }
+    .bar-word { width: 88px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; }
+    .bar-track { margin: 0; }
+    .bar-count { width: 44px; flex-shrink: 0; }
+
+    .release-header { flex-wrap: wrap; }
+    .changes { padding: 12px 14px 12px 30px; }
+
+    .toast { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); text-align: center; }
+}
+
+/* Touch: rows tall enough for a finger. */
+@media (pointer: coarse) {
+    .nav-item { min-height: 44px; }
+    .family { min-height: 44px; }
+    .spelling { min-height: 36px; }
+    .count { min-height: 36px; }
 }
