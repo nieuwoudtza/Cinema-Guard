@@ -315,6 +315,8 @@ public sealed partial class QueuePage : Page
 
     private async void DownloadMenu_Click(object sender, RoutedEventArgs e) => await ViewModel.DownloadSubtitlesAsync(ContextTargets());
 
+    private async void SyncMenu_Click(object sender, RoutedEventArgs e) => await ViewModel.SyncSubtitlesAsync(ContextTargets());
+
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Items.Count == 0) return;

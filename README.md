@@ -14,6 +14,10 @@ It's made for families, for watching with kids, or for anyone who would rather s
   timings, so it catches words the subtitles leave out.
 - **Uses subtitles too.** It can read the subtitles inside the video, a subtitle file next to it,
   or download one, and it lines them up with what's actually spoken.
+- **Fixes subtitles that are out of step.** Right-click a film and choose *Sync subtitles*: its
+  subtitle file is moved so each line shows as it is said, in about half a minute with a graphics
+  card. It works when the
+  lines are early, late or drifting, and keeps your old file.
 - **Mutes only the word.** Just the moment the word is spoken goes quiet, not the whole scene.
   With *vocals-only* mode on a 5.1 or 7.1 film, it silences only the speaker channels carrying the
   word, so music and effects keep playing.
@@ -174,6 +178,15 @@ Build and pack an update release:
   track); a line that has the same word both left in and muted keeps both masked.
 - **Choose subtitle track…** (right-click) lists the subtitle tracks inside the video and picks the
   one to read, ahead of an `.srt` beside it. Automatic picks by the preferred language.
+- **Sync subtitles** (right-click) lines the film's subtitle file (the one selected for it, else
+  `Movie.srt`) up with its speech, without censoring anything. It finds where each line's first three
+  words are heard, so a line shows as its speech starts, and fixes a gap of up to 5 minutes either way
+  and a file made for another frame rate (23.976, 24 or 25 fps). The speech comes from the saved
+  transcript when there is one, else 10 one-minute stretches spread over the film (half a minute on
+  a GPU), else the whole film, whose transcript is then kept like a censoring run's. The old file is
+  kept as `Movie.original.srt` (a second sync keeps the first one); a file already within 0.2 s is
+  left alone, and subtitles that match nothing (another cut, another language) are refused. Only
+  `.srt` files.
 - **Listen to channels…** (right-click) plays 20 seconds of each audio channel on its own, from a
   chosen time, to hear which channels carry the dialogue.
 - **Restore** (Tools page) puts back the original audio of a film censored with "Keep the original
@@ -184,6 +197,7 @@ Build and pack an update release:
 Output is `<name><affix>.<mp4|mkv>` (default `Movie_CG.mp4`). Beside the video, only:
 
 - `Movie.srt` - the sidecar the app reads (yours, saved from the video, or downloaded).
+- `Movie.original.srt` - the subtitle file as it was before *Sync subtitles*.
 - `Movie_Full_CG.srt`, `Movie_Censored_CG.srt` - when not embedding.
 - `Movie.oneword.srt` - only with "Also write one-word subtitles".
 

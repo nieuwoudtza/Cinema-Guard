@@ -7,6 +7,10 @@ Each release is a `## <version> — <date>` heading followed by one `- ` line pe
 `## Unreleased`; `publish.ps1` turns that heading into the version it releases. The browser extension has its
 own list in [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+- New: Sync subtitles (right-click a film). Subtitles that show too early, too late or drift further out as the film goes on are lined up with the speech, so each line shows as it is said. It takes about half a minute with a graphics card, fixes a gap of up to 5 minutes and subtitles made for another frame rate, and keeps the old file as Movie.original.srt.
+
 ## 2026.11.22.1 — 22 November 2026
 
 - New setting: Transcribe only around the subtitles' words (Settings → Transcription). When a film has subtitles, the speech model hears only a few seconds around each line with a filtered word instead of the whole film, and with Mute only the dialogue channels each channel is heard only around the words. Much faster; a word the subtitles leave out is missed. Subtitles out of step with the audio, or only forced subtitles, are noticed, and the whole film is transcribed instead. How much audio is heard around each line is a setting too (2 seconds either side by default). Suggested by Willem.

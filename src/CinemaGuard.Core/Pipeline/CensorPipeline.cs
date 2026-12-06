@@ -19,7 +19,7 @@ public sealed class PipelineException(string message) : Exception(message);
 /// One file, end to end. Every step is cancellable, every failure is reported on the item, and the
 /// user's input and subtitle files are never touched (except the explicit remove-originals option, after validation).
 /// </summary>
-public sealed class CensorPipeline(IProcessRunner runner, ToolLocator locator, SpeechService speech)
+public sealed partial class CensorPipeline(IProcessRunner runner, ToolLocator locator, SpeechService speech)
 {
     private readonly EmbeddedSubtitleExtractor _extractor = new(runner);
 

@@ -824,6 +824,95 @@ public sealed partial class MainViewModel : ObservableObject
         return path;
     }
 
+    /// <summary>
+    /// Sync subtitles: each file's subtitle file lined up with its speech and saved under its own name, the old one kept
+    /// as &lt;name&gt;.original.srt. Nothing is censored.
+    /// </summary>
+    public async Task SyncSubtitlesAsync(IEnumerable<MediaItemViewModel> targets)
+    {
+        if (IsBusy) return;
+
+        var token = BeginSubtitleTask();
+        var synced = 0;
+        var inStep = 0;
+        var attempted = 0;
+        var cancelled = false;
+
+        try
+        {
+            foreach (var target in targets.ToList())
+            {
+                // A file taken off the queue meanwhile is left alone.
+                if (!Items.Contains(target)) continue;
+
+                cancelled = token.IsCancellationRequested;
+                if (cancelled) break;
+
+                attempted++;
+                var item = target.Item;
+                item.Message = null;
+                target.IsWorking = true;
+
+                try
+                {
+                    var result = await _pipeline.SyncSubtitlesAsync(item, Settings, token);
+
+                    if (result.Outcome == SubtitleSyncOutcome.Synced)
+                    {
+                        // The words were found with the old timings.
+                        item.DropScan();
+                        item.StatusText = "Subtitles synced";
+                        synced++;
+                    }
+                    else
+                    {
+                        item.StatusText = "Subtitles already in sync";
+                        inStep++;
+                    }
+
+                    item.Message = result.Describe();
+                }
+                catch (OperationCanceledException)
+                {
+                    item.StatusText = "Cancelled";
+                    cancelled = true;
+                }
+                catch (Exception ex)
+                {
+                    item.StatusText = "Could not sync the subtitles";
+                    item.Message = ex.Message;
+                    if (ex is not PipelineException) Log.Error($"{item.Stem}: syncing the subtitles failed", ex);
+                }
+                finally
+                {
+                    target.IsWorking = false;
+                    target.Sync();
+                }
+
+                if (cancelled) break;
+            }
+
+            // Stop pressed as the last file finished still reports as stopped.
+            cancelled |= token.IsCancellationRequested;
+        }
+        finally
+        {
+            EndSubtitleTask();
+        }
+
+        var done = synced + inStep;
+        var detail = inStep == 0 ? $"{synced}/{attempted} synced." : $"{synced}/{attempted} synced; {inStep} {(inStep == 1 ? "was" : "were")} already in sync.";
+
+        if (cancelled)
+        {
+            StatusText = "Cancelled";
+            ShowSummary("Cancelled", $"Syncing subtitles was stopped; {detail}", InfoBarSeverity.Warning);
+            return;
+        }
+
+        ShowSummary("Sync subtitles", detail, done == attempted ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+    }
+
     public async Task DownloadSubtitlesAsync(IEnumerable<MediaItemViewModel> targets)
     {
         if (IsBusy) return;

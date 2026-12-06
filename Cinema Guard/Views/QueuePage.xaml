@@ -214,6 +214,7 @@
                         <MenuFlyoutSeparator Tag="idle" />
                         <MenuFlyoutItem Tag="idle" Text="Save subtitles as .srt" Click="ExtractMenu_Click" ToolTipService.ToolTip="Copy the subtitle track inside the video to an .srt file beside it" />
                         <MenuFlyoutItem Tag="idle" Text="Download subtitles" Click="DownloadMenu_Click" ToolTipService.ToolTip="Download subtitles from OpenSubtitles to an .srt file beside the video" />
+                        <MenuFlyoutItem Tag="idle" Text="Sync subtitles" Click="SyncMenu_Click" ToolTipService.ToolTip="Line the subtitle file up with the speech, so each line shows as it is said. The old file is kept as &lt;name&gt;.original.srt." />
                         <MenuFlyoutItem Tag="idle" Text="Generate subtitles" Click="GenerateMenu_Click" ToolTipService.ToolTip="Transcribe the dialogue with the speech model when you press Censor" />
                         <MenuFlyoutItem Tag="idle" Text="Choose subtitle track…" Click="ChooseTrack_Click" ToolTipService.ToolTip="See the subtitle tracks inside the video and pick the one to use" />
                         <MenuFlyoutItem Tag="idle" Text="Select subtitles…" Click="SelectSubtitles_Click" ToolTipService.ToolTip="Use a subtitle file from anywhere, with any name" />
