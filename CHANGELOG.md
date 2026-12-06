@@ -7,7 +7,7 @@ Each release is a `## <version> — <date>` heading followed by one `- ` line pe
 `## Unreleased`; `publish.ps1` turns that heading into the version it releases. The browser extension has its
 own list in [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
-## Unreleased
+## 2026.12.07.1 — 7 December 2026
 
 - New: Sync subtitles (right-click a film). Subtitles that show too early, too late or drift further out as the film goes on are lined up with the speech, so each line shows as it is said. It takes about half a minute with a graphics card, fixes a gap of up to 5 minutes and subtitles made for another frame rate, and keeps the old file as Movie.original.srt.
 
